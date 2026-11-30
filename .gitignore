@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.cache/
+data/
+*.db
+*.db-shm
+*.db-wal
+.session_secret

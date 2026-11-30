@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Authorized Personnel — UNO Q Face Access Gate</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --card: #ffffff;
+      --surface: #f6f8fa;
+      --border: #d0d7de;
+      --text: #1f2328;
+      --muted: #59636e;
+      --accent: #2563eb;
+      --green: #16a34a;
+      --red: #dc2626;
+      --amber: #b45309;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      padding: 16px 24px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: #ffffff;
+    }
+    h1 { margin: 0; font-size: 1.25rem; }
+    main {
+      max-width: 1200px;
+      margin: 22px auto;
+      padding: 0 20px 36px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+      margin-bottom: 18px;
+    }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin: 10px 0 4px; }
+    input {
+      width: 100%;
+      padding: 9px 11px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #ffffff;
+      color: var(--text);
+      font-size: 0.92rem;
+    }
+    button, a.nav-btn {
+      padding: 8px 14px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--accent);
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 0.86rem;
+      text-decoration: none;
+      display: inline-block;
+    }
+    button.secondary, a.nav-btn { background: #f3f4f6; color: var(--text); }
+    button.secondary:hover, a.nav-btn:hover { background: #e5e7eb; }
+    button.green { background: #16a34a; border-color: #16a34a; color: #fff; }
+    button.red { background: #dc2626; border-color: #dc2626; color: #fff; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .hidden { display: none !important; }
+    .msg { font-size: 0.86rem; margin-top: 8px; color: var(--muted); min-height: 20px; }
+    .msg.err { color: var(--red); }
+    .msg.ok { color: var(--green); }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .stat-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+    .stat-label { font-size: 0.78rem; color: var(--muted); }
+    .stat-value { font-size: 1.35rem; font-weight: 700; margin-top: 2px; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 16px;
+    }
+    .person-card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #ffffff;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .photo-wrap {
+      width: 100%;
+      height: 210px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      position: relative;
+    }
+    .photo-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .avatar-placeholder {
+      width: 84px;
+      height: 84px;
+      border-radius: 50%;
+      background: #e5e7eb;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.6rem;
+      font-weight: 700;
+    }
+    .photo-hint {
+      position: absolute;
+      bottom: 8px;
+      left: 8px;
+      background: rgba(255, 255, 255, 0.9);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-size: 0.72rem;
+      color: var(--muted);
+    }
+    .person-body { padding: 14px; flex: 1; display: flex; flex-direction: column; gap: 8px; }
+    .person-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .person-name { font-size: 1.05rem; font-weight: 700; margin: 0; }
+    .pill {
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+    }
+    .pill.active { background: rgba(22, 163, 74, 0.12); border-color: var(--green); color: var(--green); }
+    .pill.disabled { background: rgba(220, 38, 38, 0.10); border-color: var(--red); color: var(--red); }
+    .meta-list { font-size: 0.84rem; color: var(--muted); display: grid; gap: 4px; }
+    .meta-list strong { color: var(--text); }
+    .person-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 8px; }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 1000;
+    }
+    .modal-card {
+      width: min(760px, 100%);
+      max-height: 85vh;
+      overflow-y: auto;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
+    }
+    .sample-block {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      margin-top: 12px;
+    }
+    .vec-pre {
+      margin: 8px 0 0;
+      padding: 10px;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.78rem;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 220px;
+      overflow-y: auto;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Authorized Personnel Directory</h1>
+    <div class="row">
+      <a href="/" class="nav-btn">&larr; Back to Gate Monitor</a>
+      <button type="button" id="btn-logout" class="secondary hidden" onclick="adminLogout()">Lock Admin</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="login-card" class="card" style="max-width: 440px; margin: 24px auto;">
+      <h2 style="margin-top: 0; font-size: 1.05rem;">Admin Authentication Required</h2>
+      <p style="color: var(--muted); font-size: 0.88rem; margin-top: 0;">
+        Enter the Admin PIN to view personnel photos, roles, and enrollment details. (Default PIN: <code>1234</code>)
+      </p>
+      <label for="admin-pin">Admin PIN</label>
+      <input type="password" id="admin-pin" placeholder="Enter Admin PIN" onkeydown="if(event.key==='Enter') adminLogin()" />
+      <div class="row" style="margin-top: 12px;">
+        <button type="button" onclick="adminLogin()">Unlock Directory</button>
+      </div>
+      <div id="login-msg" class="msg"></div>
+    </section>
+
+    <section id="directory-view" class="hidden">
+      <div class="stats">
+        <div class="stat-box">
+          <div class="stat-label">Total Personnel</div>
+          <div class="stat-value" id="stat-total">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Active Access</div>
+          <div class="stat-value" id="stat-active">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Total Face Samples</div>
+          <div class="stat-value" id="stat-samples">0</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content: space-between;">
+          <input type="text" id="search-input" placeholder="Search by name, role, or BLE MAC..." oninput="renderUsers()" style="max-width: 340px;" />
+          <div class="row">
+            <button type="button" class="secondary" onclick="loadDirectory()">Refresh</button>
+            <a href="/" class="nav-btn">+ Enroll New Person</a>
+          </div>
+        </div>
+        <div id="dir-msg" class="msg"></div>
+      </div>
+
+      <div id="personnel-grid" class="grid"></div>
+      <input type="file" id="hidden-photo-input" accept="image/*" class="hidden" />
+    </section>
+  </main>
+
+  <div id="emb-modal" class="modal-backdrop hidden" onclick="if(event.target===this) closeEmbeddingModal()">
+    <div class="modal-card">
+      <div class="row" style="justify-content: space-between; margin-bottom: 8px;">
+        <h2 id="emb-modal-title" style="margin: 0; font-size: 1.08rem;">Face Vector Embedding</h2>
+        <div class="row">
+          <button type="button" class="secondary" onclick="copyEmbeddingJson()">Copy JSON</button>
+          <button type="button" class="secondary" onclick="closeEmbeddingModal()">Close</button>
+        </div>
+      </div>
+      <div id="emb-modal-meta" class="msg" style="margin-top: 0;"></div>
+      <div id="emb-modal-body"></div>
+    </div>
+  </div>
+
+  <script>
+    let adminToken = sessionStorage.getItem("gate_admin_token") || "";
+    let allUsers = [];
+    let usbCamConnected = false;
+    let photoObjectUrls = [];
+    let pendingPhotoUser = null;
+
+    function setMsg(id, text, type = "") {
+      const el = document.getElementById(id);
+      el.textContent = text;
+      el.className = "msg" + (type ? " " + type : "");
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "").replace(/[&<>"']/g, s => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[s]));
+    }
+
+    function initialsOf(name) {
+      const parts = String(name || "?").trim().split(/\s+/).filter(Boolean);
+      return parts.slice(0, 2).map(p => p[0].toUpperCase()).join("") || "?";
+    }
+
+    function formatDate(iso) {
+      if (!iso) return "Unknown";
+      const d = new Date(iso);
+      return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
+    }
+
+    async function apiFetch(path, options = {}) {
+      const headers = Object.assign({ "Content-Type": "application/json" }, options.headers || {});
+      if (adminToken) headers["X-Admin-Token"] = adminToken;
+      const res = await fetch(path, Object.assign({}, options, { headers }));
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (res.status === 401 && adminToken) adminLogout();
+        throw new Error(data.detail || `HTTP ${res.status}`);
+      }
+      return data;
+    }
+
+    async function adminLogin() {
+      const pin = document.getElementById("admin-pin").value;
+      try {
+        const res = await apiFetch("/api/auth/login", {
+          method: "POST",
+          body: JSON.stringify({ pin }),
+        });
+        adminToken = res.token;
+        sessionStorage.setItem("gate_admin_token", adminToken);
+        document.getElementById("admin-pin").value = "";
+        setMsg("login-msg", "");
+        renderViewState();
+      } catch (err) {
+        setMsg("login-msg", err.message, "err");
+      }
+    }
+
+    function adminLogout() {
+      adminToken = "";
+      sessionStorage.removeItem("gate_admin_token");
+      revokePhotoUrls();
+      renderViewState();
+    }
+
+    function revokePhotoUrls() {
+      for (const u of photoObjectUrls) URL.revokeObjectURL(u);
+      photoObjectUrls = [];
+    }
+
+    function renderViewState() {
+      const loggedIn = Boolean(adminToken);
+      document.getElementById("login-card").classList.toggle("hidden", loggedIn);
+      document.getElementById("directory-view").classList.toggle("hidden", !loggedIn);
+      document.getElementById("btn-logout").classList.toggle("hidden", !loggedIn);
+      if (loggedIn) loadDirectory();
+    }
+
+    async function loadDirectory() {
+      if (!adminToken) return;
+      try {
+        const [usersRes, healthRes] = await Promise.all([
+          apiFetch("/api/users"),
+          apiFetch("/api/health"),
+        ]);
+        allUsers = usersRes.users || [];
+        usbCamConnected = Boolean(healthRes.camera && healthRes.camera.camera_connected);
+        document.getElementById("stat-total").textContent = allUsers.length;
+        document.getElementById("stat-active").textContent = allUsers.filter(u => u.is_active).length;
+        document.getElementById("stat-samples").textContent = allUsers.reduce((acc, u) => acc + (u.sample_count || 0), 0);
+        renderUsers();
+      } catch (err) {
+        setMsg("dir-msg", err.message, "err");
+      }
+    }
+
+    async function attachPhoto(imgEl, userId) {
+      try {
+        const res = await fetch(`/api/users/${userId}/photo?t=${Date.now()}`, {
+          headers: { "X-Admin-Token": adminToken },
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        photoObjectUrls.push(url);
+        imgEl.src = url;
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    function renderUsers() {
+      revokePhotoUrls();
+      const grid = document.getElementById("personnel-grid");
+      const q = document.getElementById("search-input").value.trim().toLowerCase();
+      const filtered = allUsers.filter(u =>
+        !q ||
+        u.name.toLowerCase().includes(q) ||
+        String(u.role || "").toLowerCase().includes(q) ||
+        String(u.ble_mac || "").toLowerCase().includes(q)
+      );
+
+      grid.innerHTML = "";
+      if (filtered.length === 0) {
+        grid.innerHTML = `<div class="card" style="grid-column: 1 / -1; color: var(--muted);">No authorized personnel match your filter.</div>`;
+        return;
+      }
+
+      for (const u of filtered) {
+        const card = document.createElement("article");
+        card.className = "person-card";
+        const statusCls = u.is_active ? "active" : "disabled";
+        const statusLabel = u.is_active ? "Active" : "Disabled";
+
+        card.innerHTML = `
+          <div class="photo-wrap">
+            ${u.has_photo
+              ? `<img id="user-photo-${u.id}" alt="${escapeHtml(u.name)}" />`
+              : `<div class="avatar-placeholder">${escapeHtml(initialsOf(u.name))}</div><span class="photo-hint">No stored photo yet</span>`
+            }
+          </div>
+          <div class="person-body">
+            <div class="person-head">
+              <h3 class="person-name">${escapeHtml(u.name)}</h3>
+              <span class="pill ${statusCls}">${statusLabel}</span>
+            </div>
+            <div class="meta-list">
+              <div>Role: <strong>${escapeHtml(u.role)}</strong></div>
+              <div>Face Samples: <strong>${u.sample_count}</strong></div>
+              <div>BLE MAC: <strong>${escapeHtml(u.ble_mac || "Not set")}</strong></div>
+              <div>Enrolled: <strong>${escapeHtml(formatDate(u.created_at))}</strong></div>
+              <div>ID: <strong>#${u.id}</strong></div>
+            </div>
+            <div class="person-actions">
+              <button type="button" class="secondary" onclick="viewEmbedding(${u.id})">View Embedding</button>
+              <button type="button" class="secondary" onclick="toggleUser(${u.id}, ${!u.is_active})">${u.is_active ? "Disable" : "Enable"}</button>
+              <button type="button" class="secondary" onclick="promptPhotoUpload(${u.id})">Update Photo</button>
+              <button type="button" class="green" onclick="captureUsbPhoto(${u.id})" ${usbCamConnected ? "" : "disabled"}>USB Cam</button>
+              <button type="button" class="red" onclick="deleteUser(${u.id})">Delete</button>
+            </div>
+          </div>
+        `;
+        grid.appendChild(card);
+
+        if (u.has_photo) {
+          const imgEl = document.getElementById(`user-photo-${u.id}`);
+          attachPhoto(imgEl, u.id);
+        }
+      }
+    }
+
+    async function toggleUser(id, active) {
+      try {
+        await apiFetch(`/api/users/${id}/toggle`, {
+          method: "POST",
+          body: JSON.stringify({ is_active: active }),
+        });
+        await loadDirectory();
+      } catch (err) {
+        setMsg("dir-msg", err.message, "err");
+      }
+    }
+
+    async function deleteUser(id) {
+      const user = allUsers.find(u => u.id === id);
+      if (!confirm(`Delete ${user ? user.name : "this user"} and all stored face samples?`)) return;
+      try {
+        await apiFetch(`/api/users/${id}`, { method: "DELETE" });
+        setMsg("dir-msg", "User deleted.", "ok");
+        await loadDirectory();
+      } catch (err) {
+        setMsg("dir-msg", err.message, "err");
+      }
+    }
+
+    function promptPhotoUpload(userId) {
+      pendingPhotoUser = allUsers.find(u => u.id === userId) || null;
+      const input = document.getElementById("hidden-photo-input");
+      input.value = "";
+      input.click();
+    }
+
+    document.getElementById("hidden-photo-input").addEventListener("change", async (evt) => {
+      const file = evt.target.files[0];
+      if (!file || !pendingPhotoUser) return;
+      const targetUser = pendingPhotoUser;
+      pendingPhotoUser = null;
+      setMsg("dir-msg", `Updating photo for ${targetUser.name}...`);
+      try {
+        const b64 = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(new Error("Failed to read file."));
+          reader.readAsDataURL(file);
+        });
+        await apiFetch("/api/enroll", {
+          method: "POST",
+          body: JSON.stringify({
+            name: targetUser.name,
+            role: targetUser.role,
+            ble_mac: targetUser.ble_mac,
+            image_base64: b64,
+            sample_label: "photo_update",
+          }),
+        });
+        setMsg("dir-msg", `Updated photo and added face sample for ${targetUser.name}.`, "ok");
+        await loadDirectory();
+      } catch (err) {
+        setMsg("dir-msg", err.message, "err");
+      }
+    });
+
+    async function captureUsbPhoto(userId) {
+      const user = allUsers.find(u => u.id === userId);
+      if (!user) return;
+      setMsg("dir-msg", `Capturing photo for ${user.name} from UNO Q USB camera...`);
+      try {
+        await apiFetch("/api/enroll/usb-camera", {
+          method: "POST",
+          body: JSON.stringify({
+            name: user.name,
+            role: user.role,
+            ble_mac: user.ble_mac,
+          }),
+        });
+        setMsg("dir-msg", `Captured new USB photo for ${user.name}.`, "ok");
+        await loadDirectory();
+      } catch (err) {
+        setMsg("dir-msg", err.message, "err");
+      }
+    }
+
+    let lastEmbeddingPayload = null;
+
+    async function viewEmbedding(userId) {
+      const modal = document.getElementById("emb-modal");
+      const title = document.getElementById("emb-modal-title");
+      const meta = document.getElementById("emb-modal-meta");
+      const body = document.getElementById("emb-modal-body");
+      lastEmbeddingPayload = null;
+      title.textContent = "Loading Vector Embedding...";
+      meta.textContent = "";
+      meta.className = "msg";
+      body.innerHTML = "";
+      modal.classList.remove("hidden");
+      try {
+        const res = await apiFetch(`/api/users/${userId}/embeddings`);
+        lastEmbeddingPayload = res;
+        title.textContent = `${res.user.name} — 128-D SFace Vector Embedding`;
+        meta.textContent = `Role: ${res.user.role} | Stored Samples: ${res.embeddings.length}`;
+        if (!res.embeddings.length) {
+          body.innerHTML = `<p style="color: var(--muted);">No face embeddings stored for this user.</p>`;
+          return;
+        }
+        body.innerHTML = res.embeddings.map((s, idx) => `
+          <div class="sample-block">
+            <div style="font-size: 0.84rem; color: var(--muted);">
+              <strong style="color: var(--text);">Sample #${idx + 1}</strong>
+              (DB row #${s.id}, label: <code>${escapeHtml(s.sample_label)}</code>,
+              dims: <strong>${s.dimensions}</strong>, L2 norm: <strong>${s.l2_norm}</strong>,
+              saved: ${escapeHtml(formatDate(s.created_at))})
+            </div>
+            <pre class="vec-pre">[${s.vector.join(", ")}]</pre>
+          </div>
+        `).join("");
+      } catch (err) {
+        title.textContent = "Failed to Load Embedding";
+        meta.textContent = err.message;
+        meta.className = "msg err";
+      }
+    }
+
+    function closeEmbeddingModal() {
+      document.getElementById("emb-modal").classList.add("hidden");
+    }
+
+    async function copyEmbeddingJson() {
+      if (!lastEmbeddingPayload) return;
+      const meta = document.getElementById("emb-modal-meta");
+      try {
+        await navigator.clipboard.writeText(JSON.stringify(lastEmbeddingPayload, null, 2));
+        meta.textContent = "Copied embedding JSON to clipboard.";
+        meta.className = "msg ok";
+      } catch (err) {
+        meta.textContent = "Clipboard copy unavailable: " + err.message;
+        meta.className = "msg err";
+      }
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeEmbeddingModal();
+    });
+
+    renderViewState();
+  </script>
+</body>
+</html>

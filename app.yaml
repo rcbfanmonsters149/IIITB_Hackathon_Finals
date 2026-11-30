@@ -1,0 +1,7 @@
+name: Face Access Gate
+icon: 🔐
+description: Edge AI face recognition building access gate with admin enrollment database and MCU lock control.
+ports:
+  - 7000
+bricks:
+  - arduino:web_ui

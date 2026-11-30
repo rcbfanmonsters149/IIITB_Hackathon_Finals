@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UNO Q Face Access Gate</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --card: #ffffff;
+      --border: #d0d7de;
+      --text: #1f2328;
+      --muted: #59636e;
+      --accent: #2563eb;
+      --green: #16a34a;
+      --red: #dc2626;
+      --amber: #b45309;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      padding: 16px 24px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: #ffffff;
+    }
+    h1 { margin: 0; font-size: 1.25rem; display: flex; align-items: center; gap: 10px; }
+
+    main {
+      max-width: 1280px;
+      margin: 20px auto;
+      padding: 0 20px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+      gap: 20px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+    }
+    .card h2 { margin: 0 0 12px; font-size: 1.05rem; }
+    .stream-box {
+      width: 100%;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #000;
+      aspect-ratio: 4/3;
+      object-fit: cover;
+      display: block;
+    }
+    .banner {
+      margin-top: 12px;
+      padding: 12px;
+      border-radius: 8px;
+      font-weight: 600;
+      text-align: center;
+      border: 1px solid var(--border);
+      background: #f6f8fa;
+    }
+    .banner.granted { border-color: var(--green); color: var(--green); background: rgba(34, 197, 94, 0.12); }
+    .banner.denied { border-color: var(--red); color: var(--red); background: rgba(239, 68, 68, 0.12); }
+
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin: 10px 0 4px; }
+    input, select {
+      width: 100%;
+      padding: 9px 11px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #ffffff;
+      color: var(--text);
+      font-size: 0.92rem;
+    }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+    button {
+      padding: 9px 14px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--accent);
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 0.88rem;
+    }
+    button.secondary { background: #f3f4f6; color: var(--text); }
+    button.green { background: #16a34a; border-color: #16a34a; }
+    button.red { background: #dc2626; border-color: #dc2626; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    a.nav-btn {
+      display: inline-block;
+      padding: 8px 14px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #f3f4f6;
+      color: var(--text);
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.88rem;
+    }
+    a.nav-btn:hover { background: #e5e7eb; }
+
+    .hidden { display: none !important; }
+    .msg { font-size: 0.85rem; margin-top: 8px; color: var(--muted); min-height: 20px; }
+    .msg.err { color: var(--red); }
+    .msg.ok { color: var(--green); }
+
+    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; margin-top: 10px; }
+    th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    .pill {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+    .pill.granted { background: rgba(34, 197, 94, 0.2); color: var(--green); }
+    .pill.denied { background: rgba(239, 68, 68, 0.2); color: var(--red); }
+    .video-wrap { margin-top: 10px; }
+    video { width: 100%; border-radius: 8px; border: 1px solid var(--border); background: #000; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Arduino UNO Q — Face Access Gate</h1>
+    <a href="/personnel" class="nav-btn">Authorized Personnel &rarr;</a>
+  </header>
+
+  <main>
+    <!-- Live Gate & Browser Verification -->
+    <section class="card">
+      <div class="row" style="justify-content: space-between; margin-top: 0; margin-bottom: 10px;">
+        <h2 style="margin: 0">1. Live Gate Monitor &amp; Face Check</h2>
+        <div class="row" style="margin-top: 0; gap: 6px;">
+          <button type="button" class="green" id="btn-usb-start" onclick="controlUsbCamera('start')" style="padding: 5px 10px; font-size: 0.78rem;" disabled>Start USB Cam</button>
+          <button type="button" class="red" id="btn-usb-stop" onclick="controlUsbCamera('stop')" style="padding: 5px 10px; font-size: 0.78rem;" disabled>Stop USB Cam</button>
+          <button type="button" class="secondary" id="btn-stream-mode" onclick="toggleStreamMode()" style="padding: 5px 10px; font-size: 0.78rem;">Mode: Low-Lag Wi-Fi</button>
+        </div>
+      </div>
+      <img id="usb-stream" class="stream-box" alt="UNO Q USB Camera Feed" />
+      <div id="usb-cam-msg" class="msg">Unlock Admin Panel to start or stop the UNO Q USB camera.</div>
+      <div id="gate-banner" class="banner">Standby — Waiting for face verification</div>
+
+      <div class="video-wrap">
+        <label>Test via Browser Camera or Photo Upload (Runs on UNO Q YuNet + SFace):</label>
+        <video id="local-video" class="hidden" autoplay playsinline muted></video>
+        <canvas id="capture-canvas" class="hidden"></canvas>
+        <div class="row">
+          <button type="button" class="secondary" onclick="toggleBrowserCam()">Start Browser Cam</button>
+          <button type="button" class="green" id="btn-verify-cam" onclick="verifyFromBrowserCam()" disabled>Check Live Face Now</button>
+          <input type="file" id="verify-file" accept="image/*" style="max-width: 210px" />
+          <button type="button" onclick="verifyFromFile()">Check Uploaded Photo</button>
+        </div>
+        <div id="verify-msg" class="msg"></div>
+      </div>
+    </section>
+
+    <!-- Admin Authorization & Enrollment -->
+    <section class="card">
+      <h2>2. Admin Authorization &amp; Face Database</h2>
+
+      <div id="admin-login-box">
+        <p style="color: var(--muted); font-size: 0.88rem; margin-top: 0">
+          Authorized admin login required to enroll, disable, or delete user faces. (Default PIN: <code>1234</code>)
+        </p>
+        <label for="admin-pin">Admin PIN</label>
+        <input type="password" id="admin-pin" placeholder="Enter Admin PIN" />
+        <div class="row">
+          <button type="button" onclick="adminLogin()">Unlock Admin Panel</button>
+        </div>
+        <div id="login-msg" class="msg"></div>
+      </div>
+
+      <div id="admin-panel" class="hidden">
+        <div class="row" style="justify-content: space-between; margin-top: 0">
+          <span class="badge ok">Admin Unlocked</span>
+          <button type="button" class="secondary" onclick="adminLogout()">Lock Admin</button>
+        </div>
+
+        <label for="enroll-name">Full Name</label>
+        <input type="text" id="enroll-name" placeholder="e.g. Rahul Sharma" />
+
+        <div class="row" style="margin-top: 4px">
+          <div style="flex: 1">
+            <label for="enroll-role">Role</label>
+            <input type="text" id="enroll-role" value="Resident" />
+          </div>
+          <div style="flex: 1">
+            <label for="enroll-ble">BLE MAC (Optional, Phase 2)</label>
+            <input type="text" id="enroll-ble" placeholder="AA:BB:CC:DD:EE:FF" />
+          </div>
+        </div>
+
+        <label>Enroll Face Photo (Upload, Browser Cam, or Live UNO Q USB Cam)</label>
+        <input type="file" id="enroll-file" accept="image/*" />
+        <div class="row">
+          <button type="button" onclick="enrollFromFile()">Enroll Uploaded Photo</button>
+          <button type="button" class="green" id="btn-enroll-cam" onclick="enrollFromBrowserCam()" disabled>Enroll from Browser Cam</button>
+          <button type="button" class="green" id="btn-enroll-usb-cam" onclick="enrollFromUsbCam()" disabled>Capture &amp; Enroll from USB Cam</button>
+        </div>
+        <div id="enroll-msg" class="msg"></div>
+
+        <div class="banner" style="margin-top: 16px; text-align: left; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+          <span style="font-weight: 500; font-size: 0.88rem;">View photos, roles, and manage stored personnel on the directory page.</span>
+          <a href="/personnel" class="nav-btn">Open Authorized Personnel &rarr;</a>
+        </div>
+
+        <h3 style="margin: 18px 0 6px; font-size: 0.95rem;">Hardware Controls &amp; Threshold</h3>
+        <div class="row">
+          <button type="button" class="green" onclick="manualDoor('unlock')">Unlock Door</button>
+          <button type="button" class="red" onclick="manualDoor('lock')">Lock Now</button>
+        </div>
+        <div class="row">
+          <div style="flex: 1">
+            <label for="cfg-threshold">Similarity Threshold (0.20 - 0.85)</label>
+            <input type="number" step="0.01" min="0.20" max="0.85" id="cfg-threshold" />
+          </div>
+          <div style="flex: 1">
+            <label for="cfg-duration">Unlock Duration (ms)</label>
+            <input type="number" step="500" min="1000" max="15000" id="cfg-duration" />
+          </div>
+        </div>
+        <div class="row">
+          <button type="button" class="secondary" onclick="saveSettings()">Save Settings</button>
+        </div>
+        <div id="settings-msg" class="msg"></div>
+      </div>
+    </section>
+
+    <!-- Access Logs -->
+    <section class="card" style="grid-column: 1 / -1;">
+      <div class="row" style="justify-content: space-between; margin-top: 0">
+        <h2 style="margin: 0">3. Recent Building Access Logs</h2>
+        <button type="button" class="secondary" onclick="loadLogs()">Refresh</button>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Time (UTC)</th>
+            <th>Detected User</th>
+            <th>Decision</th>
+            <th>Confidence</th>
+            <th>Source</th>
+          </tr>
+        </thead>
+        <tbody id="logs-tbody"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <script>
+    let adminToken = sessionStorage.getItem("gate_admin_token") || "";
+    let localStream = null;
+
+    function setMsg(id, text, type = "") {
+      const el = document.getElementById(id);
+      el.textContent = text;
+      el.className = "msg" + (type ? " " + type : "");
+    }
+
+    async function apiFetch(path, options = {}) {
+      const headers = Object.assign({ "Content-Type": "application/json" }, options.headers || {});
+      if (adminToken) headers["X-Admin-Token"] = adminToken;
+      const res = await fetch(path, Object.assign({}, options, { headers }));
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (res.status === 401 && adminToken) adminLogout();
+        throw new Error(data.detail || `HTTP ${res.status}`);
+      }
+      return data;
+    }
+
+    function fileToBase64(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error("Failed to read file."));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function toggleBrowserCam() {
+      const video = document.getElementById("local-video");
+      if (localStream) {
+        localStream.getTracks().forEach(t => t.stop());
+        localStream = null;
+        video.classList.add("hidden");
+        document.getElementById("btn-verify-cam").disabled = true;
+        document.getElementById("btn-enroll-cam").disabled = true;
+        return;
+      }
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
+        video.srcObject = localStream;
+        video.classList.remove("hidden");
+        document.getElementById("btn-verify-cam").disabled = false;
+        document.getElementById("btn-enroll-cam").disabled = false;
+      } catch (err) {
+        setMsg("verify-msg", "Camera unavailable: " + err.message, "err");
+      }
+    }
+
+    function captureBrowserFrame() {
+      const video = document.getElementById("local-video");
+      const canvas = document.getElementById("capture-canvas");
+      canvas.width = video.videoWidth || 640;
+      canvas.height = video.videoHeight || 480;
+      canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL("image/jpeg", 0.9);
+    }
+
+    function showGateBanner(decision, name, confidence) {
+      const banner = document.getElementById("gate-banner");
+      if (decision === "GRANTED") {
+        banner.className = "banner granted";
+        banner.textContent = `ACCESS GRANTED — Welcome, ${name} (score ${Number(confidence).toFixed(2)})`;
+      } else if (decision === "DENIED") {
+        banner.className = "banner denied";
+        banner.textContent = `ACCESS DENIED — Unrecognized Face (score ${Number(confidence).toFixed(2)})`;
+      } else {
+        banner.className = "banner";
+        banner.textContent = "Standby — No face detected";
+      }
+    }
+
+    async function runVerification(imageBase64) {
+      setMsg("verify-msg", "Running YuNet + SFace on Arduino UNO Q...");
+      try {
+        const res = await apiFetch("/api/verify-image", {
+          method: "POST",
+          body: JSON.stringify({ image_base64: imageBase64 }),
+        });
+        showGateBanner(res.decision, res.name, res.confidence);
+        setMsg(
+          "verify-msg",
+          res.faces_detected === 0
+            ? "No face detected in frame."
+            : `${res.decision}: ${res.name} (score ${res.confidence}, threshold ${res.threshold})`,
+          res.decision === "GRANTED" ? "ok" : "err"
+        );
+        loadLogs();
+        loadHealth();
+      } catch (err) {
+        setMsg("verify-msg", err.message, "err");
+      }
+    }
+
+    async function verifyFromBrowserCam() {
+      if (!localStream) return;
+      await runVerification(captureBrowserFrame());
+    }
+
+    async function verifyFromFile() {
+      const input = document.getElementById("verify-file");
+      if (!input.files.length) return setMsg("verify-msg", "Choose an image first.", "err");
+      const b64 = await fileToBase64(input.files[0]);
+      await runVerification(b64);
+    }
+
+    async function adminLogin() {
+      const pin = document.getElementById("admin-pin").value;
+      try {
+        const res = await apiFetch("/api/auth/login", {
+          method: "POST",
+          body: JSON.stringify({ pin }),
+        });
+        adminToken = res.token;
+        sessionStorage.setItem("gate_admin_token", adminToken);
+        document.getElementById("admin-pin").value = "";
+        setMsg("login-msg", "");
+        renderAdminState();
+      } catch (err) {
+        setMsg("login-msg", err.message, "err");
+      }
+    }
+
+    function adminLogout() {
+      adminToken = "";
+      sessionStorage.removeItem("gate_admin_token");
+      renderAdminState();
+    }
+
+    function renderAdminState() {
+      const loggedIn = Boolean(adminToken);
+      document.getElementById("admin-login-box").classList.toggle("hidden", loggedIn);
+      document.getElementById("admin-panel").classList.toggle("hidden", !loggedIn);
+      setMsg(
+        "usb-cam-msg",
+        loggedIn ? "" : "Unlock Admin Panel to start or stop the UNO Q USB camera."
+      );
+      loadHealth();
+    }
+
+    async function postEnrollment(endpoint, payload, busyMsg) {
+      const name = document.getElementById("enroll-name").value.trim();
+      const role = document.getElementById("enroll-role").value.trim();
+      const ble_mac = document.getElementById("enroll-ble").value.trim();
+      if (!name) return setMsg("enroll-msg", "Enter user's full name.", "err");
+
+      setMsg("enroll-msg", busyMsg);
+      try {
+        const res = await apiFetch(endpoint, {
+          method: "POST",
+          body: JSON.stringify(Object.assign({ name, role, ble_mac: ble_mac || null }, payload)),
+        });
+        const detScore = res.detection && res.detection.det_score ? `, face ${res.detection.det_score}` : "";
+        setMsg(
+          "enroll-msg",
+          `Enrolled ${res.user.name} (${res.user.sample_count} sample(s)${detScore}).`,
+          "ok"
+        );
+        loadHealth();
+      } catch (err) {
+        setMsg("enroll-msg", err.message, "err");
+      }
+    }
+
+    async function submitEnrollment(imageBase64) {
+      await postEnrollment(
+        "/api/enroll",
+        { image_base64: imageBase64 },
+        "Extracting 128-D SFace embedding on UNO Q..."
+      );
+    }
+
+    async function enrollFromFile() {
+      const input = document.getElementById("enroll-file");
+      if (!input.files.length) return setMsg("enroll-msg", "Choose a face photo first.", "err");
+      const b64 = await fileToBase64(input.files[0]);
+      await submitEnrollment(b64);
+    }
+
+    async function enrollFromBrowserCam() {
+      if (!localStream) return;
+      await submitEnrollment(captureBrowserFrame());
+    }
+
+    async function enrollFromUsbCam() {
+      await postEnrollment(
+        "/api/enroll/usb-camera",
+        {},
+        "Capturing face directly from UNO Q USB webcam..."
+      );
+    }
+
+    async function controlUsbCamera(action) {
+      setMsg("usb-cam-msg", action === "start" ? "Starting USB camera..." : "Stopping USB camera...");
+      try {
+        const res = await apiFetch(`/api/camera/${action}`, { method: "POST", body: "{}" });
+        setMsg(
+          "usb-cam-msg",
+          res.camera.camera_enabled ? "USB camera monitoring enabled." : "USB camera stopped.",
+          "ok"
+        );
+        await loadHealth();
+      } catch (err) {
+        setMsg("usb-cam-msg", err.message, "err");
+      }
+    }
+
+    async function manualDoor(action) {
+      try {
+        await apiFetch(`/api/door/${action}`, { method: "POST", body: "{}" });
+        loadLogs();
+        loadHealth();
+      } catch (err) {
+        setMsg("settings-msg", err.message, "err");
+      }
+    }
+
+    async function saveSettings() {
+      try {
+        const res = await apiFetch("/api/settings", {
+          method: "POST",
+          body: JSON.stringify({
+            similarity_threshold: Number(document.getElementById("cfg-threshold").value),
+            unlock_duration_ms: Number(document.getElementById("cfg-duration").value),
+          }),
+        });
+        setMsg(
+          "settings-msg",
+          `Saved: threshold=${res.settings.similarity_threshold}, duration=${res.settings.unlock_duration_ms}ms`,
+          "ok"
+        );
+      } catch (err) {
+        setMsg("settings-msg", err.message, "err");
+      }
+    }
+
+    async function loadLogs() {
+      try {
+        const res = await apiFetch("/api/logs?limit=20");
+        const tbody = document.getElementById("logs-tbody");
+        tbody.innerHTML = "";
+        for (const row of res.logs) {
+          const cls = row.decision === "GRANTED" ? "granted" : "denied";
+          const tr = document.createElement("tr");
+          tr.innerHTML = `
+            <td>${escapeHtml(row.created_at)}</td>
+            <td>${escapeHtml(row.detected_name)}</td>
+            <td><span class="pill ${cls}">${escapeHtml(row.decision)}</span></td>
+            <td>${Number(row.confidence).toFixed(3)}</td>
+            <td>${escapeHtml(row.source)}</td>
+          `;
+          tbody.appendChild(tr);
+        }
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    let lastSeenDetectionTs = null;
+    let streamMode = "snapshot"; // "snapshot" avoids TCP buffer lag over Wi-Fi; "mjpeg" uses /api/stream
+    let snapshotTimer = null;
+    let currentFrameUrl = null;
+    let snapshotAbort = null;
+
+    function stopStreamLoop() {
+      if (snapshotTimer) {
+        clearTimeout(snapshotTimer);
+        snapshotTimer = null;
+      }
+      if (snapshotAbort) {
+        snapshotAbort.abort();
+        snapshotAbort = null;
+      }
+    }
+
+    async function fetchNextFrame() {
+      if (streamMode !== "snapshot") return;
+      const img = document.getElementById("usb-stream");
+      snapshotAbort = new AbortController();
+      const timeoutId = setTimeout(() => snapshotAbort && snapshotAbort.abort(), 2500);
+      try {
+        const res = await fetch(`/api/frame.jpg?t=${Date.now()}`, {
+          cache: "no-store",
+          signal: snapshotAbort.signal,
+        });
+        clearTimeout(timeoutId);
+        if (res.ok && streamMode === "snapshot") {
+          const blob = await res.blob();
+          const nextUrl = URL.createObjectURL(blob);
+          img.src = nextUrl;
+          if (currentFrameUrl) URL.revokeObjectURL(currentFrameUrl);
+          currentFrameUrl = nextUrl;
+        }
+      } catch (_) {
+        clearTimeout(timeoutId);
+      }
+      if (streamMode === "snapshot") {
+        snapshotTimer = setTimeout(fetchNextFrame, 90);
+      }
+    }
+
+    function applyStreamMode() {
+      const img = document.getElementById("usb-stream");
+      const btn = document.getElementById("btn-stream-mode");
+      stopStreamLoop();
+      if (streamMode === "snapshot") {
+        btn.textContent = "Mode: Low-Lag Wi-Fi";
+        fetchNextFrame();
+      } else {
+        btn.textContent = "Mode: MJPEG Stream";
+        if (currentFrameUrl) {
+          URL.revokeObjectURL(currentFrameUrl);
+          currentFrameUrl = null;
+        }
+        img.src = `/api/stream?t=${Date.now()}`;
+      }
+    }
+
+    function toggleStreamMode() {
+      streamMode = streamMode === "snapshot" ? "mjpeg" : "snapshot";
+      applyStreamMode();
+    }
+
+    async function loadHealth() {
+      let detectionChanged = false;
+      try {
+        const h = await apiFetch("/api/health");
+        const camEnabled = h.camera.camera_enabled !== false;
+
+        const loggedIn = Boolean(adminToken);
+        document.getElementById("btn-usb-start").disabled = !loggedIn || camEnabled;
+        document.getElementById("btn-usb-stop").disabled = !loggedIn || !camEnabled;
+        document.getElementById("btn-enroll-usb-cam").disabled = !loggedIn || !h.camera.camera_connected;
+
+        const d = h.camera.last_detection;
+        if (d && d.timestamp !== lastSeenDetectionTs) {
+          lastSeenDetectionTs = d.timestamp;
+          detectionChanged = true;
+          showGateBanner(d.granted ? "GRANTED" : "DENIED", d.name, d.confidence);
+        }
+
+        const thInput = document.getElementById("cfg-threshold");
+        const durInput = document.getElementById("cfg-duration");
+        if (document.activeElement !== thInput) thInput.value = h.settings.similarity_threshold;
+        if (document.activeElement !== durInput) durInput.value = h.settings.unlock_duration_ms;
+      } catch (err) {
+        console.error(err);
+      }
+      return detectionChanged;
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "").replace(/[&<>"']/g, s => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[s]));
+    }
+
+    let pollTick = 0;
+    async function pollStatusLoop() {
+      const changed = await loadHealth();
+      pollTick += 1;
+      if (changed || pollTick % 2 === 0) {
+        await loadLogs();
+      }
+      setTimeout(pollStatusLoop, 2500);
+    }
+
+    renderAdminState();
+    applyStreamMode();
+    loadLogs();
+    pollStatusLoop();
+  </script>
+</body>
+</html>
