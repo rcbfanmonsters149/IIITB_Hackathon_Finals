@@ -71,6 +71,27 @@
     }
     .banner.granted { border-color: var(--green); color: var(--green); background: rgba(34, 197, 94, 0.12); }
     .banner.denied { border-color: var(--red); color: var(--red); background: rgba(239, 68, 68, 0.12); }
+    .banner.warn { border-color: var(--amber); color: var(--amber); background: rgba(245, 158, 11, 0.14); }
+    .badge {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: #f6f8fa;
+      color: var(--muted);
+    }
+    .badge.ok { border-color: var(--green); color: var(--green); background: rgba(34, 197, 94, 0.10); }
+    .badge.warn { border-color: var(--amber); color: var(--amber); background: rgba(245, 158, 11, 0.12); }
+    .prox-list {
+      margin-top: 8px;
+      font-size: 0.82rem;
+      color: var(--muted);
+      padding: 8px 10px;
+      background: #f6f8fa;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+    }
 
     label { display: block; font-size: 0.85rem; color: var(--muted); margin: 10px 0 4px; }
     input, select {
@@ -133,7 +154,10 @@
 <body>
   <header>
     <h1>Arduino UNO Q — Face Access Gate</h1>
-    <a href="/personnel" class="nav-btn">Authorized Personnel &rarr;</a>
+    <div class="row" style="margin-top: 0;">
+      <span id="prox-badge" class="badge">BLE Proximity: Loading...</span>
+      <a href="/personnel" class="nav-btn">Authorized Personnel &rarr;</a>
+    </div>
   </header>
 
   <main>
@@ -150,6 +174,7 @@
       <img id="usb-stream" class="stream-box" alt="UNO Q USB Camera Feed" />
       <div id="usb-cam-msg" class="msg">Unlock Admin Panel to start or stop the UNO Q USB camera.</div>
       <div id="gate-banner" class="banner">Standby — Waiting for face verification</div>
+      <div id="prox-live" class="prox-list">BLE Proximity: Loading status...</div>
 
       <div class="video-wrap">
         <label>Test via Browser Camera or Photo Upload (Runs on UNO Q YuNet + SFace):</label>
@@ -230,6 +255,50 @@
             <input type="number" step="500" min="1000" max="15000" id="cfg-duration" />
           </div>
         </div>
+
+        <h3 style="margin: 16px 0 6px; font-size: 0.95rem;">Phase 2: Proximity &amp; Distance Gate</h3>
+        <div class="row" style="margin-top: 6px;">
+          <label style="display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text); cursor: pointer;">
+            <input type="checkbox" id="cfg-ble-required" style="width: auto;" />
+            Require Authorized Phone BLE Proximity (2FA)
+          </label>
+        </div>
+        <div class="row" style="margin-top: 6px;">
+          <label style="display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text); cursor: pointer;">
+            <input type="checkbox" id="cfg-ble-strict-dynamic" style="width: auto;" />
+            Strict Dynamic HMAC Mode (reject static token / MAC — for Mobile App)
+          </label>
+        </div>
+        <div class="row">
+          <div style="flex: 1">
+            <label for="cfg-max-prox">Max Phone Distance (m)</label>
+            <input type="number" step="0.1" min="0.3" max="15.0" id="cfg-max-prox" />
+          </div>
+          <div style="flex: 1">
+            <label for="cfg-prox-ttl">BLE Signal Timeout (sec)</label>
+            <input type="number" step="0.5" min="1.5" max="60.0" id="cfg-prox-ttl" />
+          </div>
+          <div style="flex: 1">
+            <label for="cfg-path-loss">Path-Loss Exponent (n)</label>
+            <input type="number" step="0.1" min="1.5" max="4.5" id="cfg-path-loss" />
+          </div>
+        </div>
+        <div class="row" style="margin-top: 8px;">
+          <label style="display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text); cursor: pointer;">
+            <input type="checkbox" id="cfg-face-dist-required" style="width: auto;" />
+            Require Camera Face Closeness (YuNet Eye Geometry)
+          </label>
+        </div>
+        <div class="row">
+          <div style="flex: 1">
+            <label for="cfg-max-face-dist">Max Camera Face Distance (m)</label>
+            <input type="number" step="0.1" min="0.4" max="8.0" id="cfg-max-face-dist" />
+          </div>
+          <div style="flex: 1">
+            <label for="cfg-focal-px">Camera Focal px (0 = auto)</label>
+            <input type="number" step="10" min="0" max="4000" id="cfg-focal-px" />
+          </div>
+        </div>
         <div class="row">
           <button type="button" class="secondary" onclick="saveSettings()">Save Settings</button>
         </div>
@@ -251,6 +320,7 @@
             <th>Decision</th>
             <th>Confidence</th>
             <th>Source</th>
+            <th>Detail</th>
           </tr>
         </thead>
         <tbody id="logs-tbody"></tbody>
@@ -319,17 +389,68 @@
       return canvas.toDataURL("image/jpeg", 0.9);
     }
 
-    function showGateBanner(decision, name, confidence) {
+    let doorCountdownTimer = null;
+
+    function stopDoorCountdown() {
+      if (doorCountdownTimer) {
+        clearInterval(doorCountdownTimer);
+        doorCountdownTimer = null;
+      }
+    }
+
+    function startDoorCountdown(name, confidence, detail = "", countdown = null) {
+      stopDoorCountdown();
       const banner = document.getElementById("gate-banner");
-      if (decision === "GRANTED") {
-        banner.className = "banner granted";
-        banner.textContent = `ACCESS GRANTED — Welcome, ${name} (score ${Number(confidence).toFixed(2)})`;
-      } else if (decision === "DENIED") {
-        banner.className = "banner denied";
-        banner.textContent = `ACCESS DENIED — Unrecognized Face (score ${Number(confidence).toFixed(2)})`;
-      } else {
+      const extra = detail ? ` — ${detail}` : "";
+      const introMs = countdown && Number(countdown.intro_remaining_ms) >= 0
+        ? Number(countdown.intro_remaining_ms)
+        : 3200;
+      const cdSec = countdown && Number(countdown.countdown_remaining_sec) > 0
+        ? Number(countdown.countdown_remaining_sec)
+        : 5;
+      const introEndAt = Date.now() + introMs;
+      const closeAt = introEndAt + cdSec * 1000;
+
+      const renderTick = () => {
+        const now = Date.now();
+        if (now < introEndAt) {
+          banner.className = "banner granted";
+          banner.textContent = `ACCESS GRANTED — Welcome, ${name} (score ${Number(confidence).toFixed(2)})${extra} • Playing animation...`;
+          return;
+        }
+        const remMs = closeAt - now;
+        if (remMs > 0) {
+          const sec = Math.min(5, Math.max(1, Math.ceil(remMs / 1000)));
+          banner.className = "banner granted";
+          banner.textContent = `ACCESS GRANTED (${name}) — Door returning to CLOSED mode in ${sec}s...`;
+          return;
+        }
+        stopDoorCountdown();
         banner.className = "banner";
-        banner.textContent = "Standby — No face detected";
+        banner.textContent = "Door closed — Standby (Waiting for face verification)";
+      };
+
+      renderTick();
+      doorCountdownTimer = setInterval(renderTick, 250);
+    }
+
+    function showGateBanner(decision, name, confidence, detail = "", countdown = null) {
+      const banner = document.getElementById("gate-banner");
+      const extra = detail ? ` — ${detail}` : "";
+      if (decision === "GRANTED") {
+        startDoorCountdown(name, confidence, detail, countdown);
+      } else if (decision === "WAIT_PROXIMITY" || decision === "WAIT_DISTANCE") {
+        stopDoorCountdown();
+        banner.className = "banner warn";
+        banner.textContent = `FACE MATCHED (${name}) — ${detail || "Waiting for authorized phone proximity..."}`;
+      } else if (decision === "DENIED") {
+        stopDoorCountdown();
+        banner.className = "banner denied";
+        banner.textContent = `ACCESS DENIED — ${name || "Unrecognized"} (score ${Number(confidence).toFixed(2)})${extra}`;
+      } else {
+        stopDoorCountdown();
+        banner.className = "banner";
+        banner.textContent = "Standby — Waiting for face verification";
       }
     }
 
@@ -340,12 +461,13 @@
           method: "POST",
           body: JSON.stringify({ image_base64: imageBase64 }),
         });
-        showGateBanner(res.decision, res.name, res.confidence);
+        showGateBanner(res.decision, res.name, res.confidence, res.detail || "", res.countdown || null);
+        const detailTxt = res.detail ? ` | ${res.detail}` : "";
         setMsg(
           "verify-msg",
           res.faces_detected === 0
             ? "No face detected in frame."
-            : `${res.decision}: ${res.name} (score ${res.confidence}, threshold ${res.threshold})`,
+            : `${res.decision}: ${res.name} (score ${res.confidence}, threshold ${res.threshold})${detailTxt}`,
           res.decision === "GRANTED" ? "ok" : "err"
         );
         loadLogs();
@@ -470,7 +592,12 @@
 
     async function manualDoor(action) {
       try {
-        await apiFetch(`/api/door/${action}`, { method: "POST", body: "{}" });
+        const res = await apiFetch(`/api/door/${action}`, { method: "POST", body: "{}" });
+        if (action === "unlock") {
+          showGateBanner("GRANTED", "Admin", 1.0, "Manual override", res.countdown || null);
+        } else {
+          showGateBanner("LOCKED", "", 0.0);
+        }
         loadLogs();
         loadHealth();
       } catch (err) {
@@ -485,13 +612,23 @@
           body: JSON.stringify({
             similarity_threshold: Number(document.getElementById("cfg-threshold").value),
             unlock_duration_ms: Number(document.getElementById("cfg-duration").value),
+            ble_required: document.getElementById("cfg-ble-required").checked,
+            ble_strict_dynamic: document.getElementById("cfg-ble-strict-dynamic").checked,
+            max_proximity_m: Number(document.getElementById("cfg-max-prox").value),
+            proximity_ttl_sec: Number(document.getElementById("cfg-prox-ttl").value),
+            path_loss_n: Number(document.getElementById("cfg-path-loss").value),
+            face_distance_required: document.getElementById("cfg-face-dist-required").checked,
+            max_face_distance_m: Number(document.getElementById("cfg-max-face-dist").value),
+            camera_focal_px: Number(document.getElementById("cfg-focal-px").value),
           }),
         });
+        const s = res.settings;
         setMsg(
           "settings-msg",
-          `Saved: threshold=${res.settings.similarity_threshold}, duration=${res.settings.unlock_duration_ms}ms`,
+          `Saved: face>=${s.similarity_threshold}, BLE 2FA=${s.ble_required ? "ON" : "OFF"} (<=${s.max_proximity_m}m), FaceDist=${s.face_distance_required ? "ON" : "OFF"}`,
           "ok"
         );
+        loadHealth();
       } catch (err) {
         setMsg("settings-msg", err.message, "err");
       }
@@ -511,6 +648,7 @@
             <td><span class="pill ${cls}">${escapeHtml(row.decision)}</span></td>
             <td>${Number(row.confidence).toFixed(3)}</td>
             <td>${escapeHtml(row.source)}</td>
+            <td>${escapeHtml(row.detail || "")}</td>
           `;
           tbody.appendChild(tr);
         }
@@ -599,13 +737,56 @@
         if (d && d.timestamp !== lastSeenDetectionTs) {
           lastSeenDetectionTs = d.timestamp;
           detectionChanged = true;
-          showGateBanner(d.granted ? "GRANTED" : "DENIED", d.name, d.confidence);
+          const bannerDecision = d.decision || (d.granted ? "GRANTED" : "DENIED");
+          showGateBanner(
+            bannerDecision,
+            d.name,
+            d.confidence,
+            d.detail || "",
+            bannerDecision === "GRANTED" ? (h.door_countdown || null) : null
+          );
         }
 
-        const thInput = document.getElementById("cfg-threshold");
-        const durInput = document.getElementById("cfg-duration");
-        if (document.activeElement !== thInput) thInput.value = h.settings.similarity_threshold;
-        if (document.activeElement !== durInput) durInput.value = h.settings.unlock_duration_ms;
+        const bp = h.ble_proximity || {};
+        const badge = document.getElementById("prox-badge");
+        const proxLive = document.getElementById("prox-live");
+        const activeDevs = (bp.authorized_devices || []).filter(dev => dev.fresh);
+        if (!h.settings.ble_required) {
+          badge.className = "badge";
+          badge.textContent = bp.scanner_online ? "BLE Scanner: Ready (2FA Off)" : "BLE 2FA: Off";
+        } else if (bp.scanner_online) {
+          badge.className = "badge ok";
+          badge.textContent = `BLE 2FA: Active (${bp.scanner_adapter || "hci0"})`;
+        } else {
+          badge.className = "badge warn";
+          badge.textContent = "BLE 2FA: Waiting for Host Scanner";
+        }
+
+        if (activeDevs.length > 0) {
+          proxLive.textContent = "Authorized Phones Nearby: " + activeDevs
+            .map(dev => `${dev.name} (${dev.distance_m}m, ${dev.smooth_rssi} dBm, ${dev.auth_method})`)
+            .join(" | ");
+        } else {
+          const scannerInfo = bp.scanner_online ? "Host BLE scanner online" : "Run host/host_ble_scanner.py on UNO Q host";
+          proxLive.textContent = `BLE Proximity: No authorized phones transmitting right now (${scannerInfo}).`;
+        }
+
+        const setVal = (id, val, isBool = false) => {
+          const el = document.getElementById(id);
+          if (!el || document.activeElement === el) return;
+          if (isBool) el.checked = Boolean(val);
+          else el.value = val;
+        };
+        setVal("cfg-threshold", h.settings.similarity_threshold);
+        setVal("cfg-duration", h.settings.unlock_duration_ms);
+        setVal("cfg-ble-required", h.settings.ble_required, true);
+        setVal("cfg-ble-strict-dynamic", h.settings.ble_strict_dynamic, true);
+        setVal("cfg-max-prox", h.settings.max_proximity_m);
+        setVal("cfg-prox-ttl", h.settings.proximity_ttl_sec);
+        setVal("cfg-path-loss", h.settings.path_loss_n);
+        setVal("cfg-face-dist-required", h.settings.face_distance_required, true);
+        setVal("cfg-max-face-dist", h.settings.max_face_distance_m);
+        setVal("cfg-focal-px", h.settings.camera_focal_px);
       } catch (err) {
         console.error(err);
       }

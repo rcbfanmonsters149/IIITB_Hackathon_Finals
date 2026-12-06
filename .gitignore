@@ -1,8 +1,18 @@
 __pycache__/
 *.py[cod]
 .cache/
-data/
+/data/
 *.db
 *.db-shm
 *.db-wal
 .session_secret
+
+# Android / Gradle build outputs
+android_app/.gradle/
+android_app/**/build/
+android_app/local.properties
+android_app/.idea/
+*.apk
+*.aab
+*.jks
+*.keystore

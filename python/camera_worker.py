@@ -17,6 +17,8 @@ from config import (
     CONSECUTIVE_MATCH_FRAMES,
     DENY_LOG_COOLDOWN_SEC,
     LIVE_DETECT_MAX_EDGE,
+    PROXIMITY_DENY_LOG_COOLDOWN_SEC,
+    PROXIMITY_WAIT_UI_COOLDOWN_SEC,
     RECOGNIZE_EVERY_N_FRAMES,
     STREAM_FRAME_INTERVAL_SEC,
     STREAM_JPEG_QUALITY,
@@ -109,12 +111,16 @@ class CameraWorker:
         engine: FaceEngine,
         get_gallery_fn: Callable[[], list[GalleryEntry]],
         get_settings_fn: Callable[[], dict],
-        on_access_decision_fn: Callable[[DetectionMatch, str], None],
+        on_access_decision_fn: Callable[[DetectionMatch, str, dict | None], None],
+        evaluate_access_fn: Callable[[DetectionMatch, dict], dict] | None = None,
+        on_access_wait_fn: Callable[[DetectionMatch, dict], None] | None = None,
     ):
         self._engine = engine
         self._get_gallery = get_gallery_fn
         self._get_settings = get_settings_fn
         self._on_decision = on_access_decision_fn
+        self._evaluate_access = evaluate_access_fn
+        self._on_wait = on_access_wait_fn
 
         self._stop_event = threading.Event()
         self._wake_event = threading.Event()
@@ -136,6 +142,9 @@ class CameraWorker:
 
         self._streak_user_id: int | None = None
         self._streak_count = 0
+        self._wait_user_id: int | None = None
+        self._wait_started_ts = 0.0
+        self._last_wait_ui_ts = 0.0
         self._last_unlock_ts = 0.0
         self._last_deny_ts = 0.0
 
@@ -315,10 +324,11 @@ class CameraWorker:
                         similarity_threshold=settings["similarity_threshold"],
                         annotate=True,
                         max_edge=LIVE_DETECT_MAX_EDGE,
+                        focal_px=settings.get("camera_focal_px", 0.0),
                     )
                     cached_matches = matches
                     last_infer_ts = now
-                    self._process_matches(matches)
+                    self._process_matches(matches, settings=settings)
                 else:
                     if now - last_infer_ts > 0.8:
                         cached_matches = []
@@ -337,11 +347,30 @@ class CameraWorker:
             if cap is not None:
                 cap.release()
 
-    def _process_matches(self, matches: list[DetectionMatch]) -> None:
+    def _reset_streak_and_wait(self) -> None:
+        self._streak_user_id = None
+        self._streak_count = 0
+        self._wait_user_id = None
+        self._wait_started_ts = 0.0
+
+    def _evaluate_match(self, top_match: DetectionMatch, settings: dict) -> dict:
+        if self._evaluate_access is not None:
+            return self._evaluate_access(top_match, settings)
+        granted = bool(top_match.granted and top_match.user_id is not None)
+        return {
+            "decision": "GRANTED" if granted else "DENIED",
+            "reason": "OK" if granted else "UNRECOGNIZED_FACE",
+            "detail": "",
+            "ble_distance_m": None,
+            "face_distance_m": top_match.estimated_distance_m,
+        }
+
+    def _process_matches(self, matches: list[DetectionMatch], settings: dict | None = None) -> None:
         if not matches:
-            self._streak_user_id = None
-            self._streak_count = 0
+            self._reset_streak_and_wait()
             return
+
+        active_settings = settings if settings is not None else self._get_settings()
 
         # Prioritize highest-confidence granted face, otherwise highest-confidence face
         granted_faces = [m for m in matches if m.granted]
@@ -350,10 +379,18 @@ class CameraWorker:
             if granted_faces
             else max(matches, key=lambda m: m.confidence)
         )
+        evaluation = self._evaluate_match(top_match, active_settings)
+        decision = evaluation["decision"]
+
         self._last_detection = {
             "name": top_match.name,
             "confidence": round(top_match.confidence, 3),
-            "granted": top_match.granted,
+            "granted": decision == "GRANTED",
+            "decision": decision,
+            "reason": evaluation.get("reason", ""),
+            "detail": evaluation.get("detail", ""),
+            "face_distance_m": top_match.estimated_distance_m,
+            "ble_distance_m": evaluation.get("ble_distance_m"),
             "timestamp": time.time(),
         }
 
@@ -365,16 +402,37 @@ class CameraWorker:
                 self._streak_user_id = top_match.user_id
                 self._streak_count = 1
 
-            if (
-                self._streak_count >= CONSECUTIVE_MATCH_FRAMES
-                and (now - self._last_unlock_ts) >= UNLOCK_COOLDOWN_SEC
-            ):
-                self._last_unlock_ts = now
-                self._streak_count = 0
-                self._on_decision(top_match, "usb_camera")
-        else:
-            self._streak_user_id = None
-            self._streak_count = 0
-            if (now - self._last_deny_ts) >= DENY_LOG_COOLDOWN_SEC:
-                self._last_deny_ts = now
-                self._on_decision(top_match, "usb_camera")
+            if decision == "GRANTED":
+                self._wait_user_id = None
+                self._wait_started_ts = 0.0
+                if (
+                    self._streak_count >= CONSECUTIVE_MATCH_FRAMES
+                    and (now - self._last_unlock_ts) >= UNLOCK_COOLDOWN_SEC
+                ):
+                    self._last_unlock_ts = now
+                    self._streak_count = 0
+                    self._on_decision(top_match, "usb_camera", evaluation)
+                return
+
+            # Face matched an active user, but waiting for BLE phone proximity or camera closeness
+            if self._wait_user_id != top_match.user_id:
+                self._wait_user_id = top_match.user_id
+                self._wait_started_ts = now
+
+            if self._streak_count >= CONSECUTIVE_MATCH_FRAMES:
+                if self._on_wait is not None and (now - self._last_wait_ui_ts) >= PROXIMITY_WAIT_UI_COOLDOWN_SEC:
+                    self._last_wait_ui_ts = now
+                    self._on_wait(top_match, evaluation)
+                if (
+                    (now - self._wait_started_ts) >= 3.0
+                    and (now - self._last_deny_ts) >= PROXIMITY_DENY_LOG_COOLDOWN_SEC
+                ):
+                    self._last_deny_ts = now
+                    deny_eval = dict(evaluation, decision="DENIED")
+                    self._on_decision(top_match, "usb_camera", deny_eval)
+            return
+
+        self._reset_streak_and_wait()
+        if (now - self._last_deny_ts) >= DENY_LOG_COOLDOWN_SEC:
+            self._last_deny_ts = now
+            self._on_decision(top_match, "usb_camera", evaluation)

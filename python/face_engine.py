@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import math
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,6 +13,9 @@ import numpy as np
 
 from config import MAX_UPLOAD_EDGE_PX
 from db import GalleryEntry
+
+
+AVERAGE_EYE_DISTANCE_M = 0.063
 
 
 @dataclass(frozen=True)
@@ -24,6 +28,7 @@ class DetectionMatch:
     det_score: float
     box: tuple[int, int, int, int]
     granted: bool
+    estimated_distance_m: float | None = None
 
 
 class FaceEngine:
@@ -141,6 +146,26 @@ class FaceEngine:
         thumb = cls._resize_if_needed(crop, max_edge=size)
         return cls.encode_jpeg(thumb, quality=82)
 
+    @staticmethod
+    def estimate_face_distance_m(
+        face: np.ndarray,
+        inv_scale_x: float,
+        inv_scale_y: float,
+        orig_width: int,
+        focal_px: float = 0.0,
+    ) -> float | None:
+        """Estimate person-to-camera distance (m) from YuNet eye landmarks via pinhole geometry."""
+        if face is None or len(face) < 8:
+            return None
+        rx, ry = float(face[4]) * inv_scale_x, float(face[5]) * inv_scale_y
+        lx, ly = float(face[6]) * inv_scale_x, float(face[7]) * inv_scale_y
+        eye_px = math.hypot(rx - lx, ry - ly)
+        if eye_px < 4.0:
+            return None
+        eff_focal = float(focal_px) if focal_px > 0.0 else float(orig_width) * 0.866
+        dist_m = (AVERAGE_EYE_DISTANCE_M * eff_focal) / eye_px
+        return round(max(0.15, min(12.0, dist_m)), 2)
+
     def recognize_frame(
         self,
         frame_bgr: np.ndarray,
@@ -148,6 +173,7 @@ class FaceEngine:
         similarity_threshold: float,
         annotate: bool = True,
         max_edge: int = 720,
+        focal_px: float = 0.0,
     ) -> tuple[list[DetectionMatch], np.ndarray]:
         """Detect faces in a frame, match them against enrolled gallery embeddings, and optionally draw overlays."""
         orig_h, orig_w = frame_bgr.shape[:2]
@@ -172,6 +198,13 @@ class FaceEngine:
                     int(round(face[3] * inv_scale_y)),
                 )
                 det_score = float(face[-1])
+                est_dist_m = self.estimate_face_distance_m(
+                    face,
+                    inv_scale_x=inv_scale_x,
+                    inv_scale_y=inv_scale_y,
+                    orig_width=orig_w,
+                    focal_px=focal_px,
+                )
                 aligned = self._recognizer.alignCrop(img, face)
                 live_feature = self._recognizer.feature(aligned)
 
@@ -200,6 +233,7 @@ class FaceEngine:
                         det_score=det_score,
                         box=box,
                         granted=True,
+                        estimated_distance_m=est_dist_m,
                     )
                 else:
                     match = DetectionMatch(
@@ -211,6 +245,7 @@ class FaceEngine:
                         det_score=det_score,
                         box=box,
                         granted=False,
+                        estimated_distance_m=est_dist_m,
                     )
                 matches.append(match)
 
@@ -229,10 +264,11 @@ class FaceEngine:
     def _draw_overlay(img: np.ndarray, match: DetectionMatch) -> None:
         x, y, bw, bh = match.box
         color = (46, 204, 113) if match.granted else (60, 76, 231)
+        dist_suffix = f" ~{match.estimated_distance_m:.1f}m" if match.estimated_distance_m is not None else ""
         label = (
-            f"{match.name} ({match.confidence:.2f})"
+            f"{match.name} ({match.confidence:.2f}){dist_suffix}"
             if match.granted
-            else f"Unknown ({match.confidence:.2f})"
+            else f"Unknown ({match.confidence:.2f}){dist_suffix}"
         )
         cv2.rectangle(img, (x, y), (x + bw, y + bh), color, 2)
         text_y = max(20, y - 8)

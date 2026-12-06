@@ -277,12 +277,74 @@
     </div>
   </div>
 
+  <div id="ble-modal" class="modal-backdrop hidden" onclick="if(event.target===this) closeBleModal()">
+    <div class="modal-card">
+      <div class="row" style="justify-content: space-between; margin-bottom: 8px;">
+        <h2 id="ble-modal-title" style="margin: 0; font-size: 1.08rem;">Phone BLE Provisioning &amp; Calibration</h2>
+        <button type="button" class="secondary" onclick="closeBleModal()">Close</button>
+      </div>
+      <div id="ble-modal-meta" class="msg" style="margin-top: 0;"></div>
+
+      <div class="sample-block">
+        <div style="font-size: 0.86rem;">
+          <strong>Service UUID:</strong> <code id="ble-service-uuid">6e400001-b5a3-f393-e0a9-e50e24dcca9e</code><br />
+          <strong>Static BLE Token (nRF Connect / App):</strong> <code id="ble-user-token">-</code>
+          <button type="button" class="secondary" style="padding: 2px 8px; font-size: 0.75rem; margin-left: 6px;" onclick="copyText('ble-user-token')">Copy Token</button><br />
+          <strong>HMAC Secret (Custom App):</strong> <code id="ble-user-secret">-</code>
+          <button type="button" class="secondary" style="padding: 2px 8px; font-size: 0.75rem; margin-left: 6px;" onclick="copyText('ble-user-secret')">Copy Secret</button>
+        </div>
+        <div style="font-size: 0.78rem; color: var(--muted); margin-top: 6px;">
+          In nRF Connect Advertiser, advertise the Service UUID above with Service Data / Local Name set to <code>AG:&lt;TOKEN&gt;</code>.
+        </div>
+      </div>
+
+      <div class="row" style="margin-top: 12px;">
+        <div style="flex: 1;">
+          <label for="ble-edit-mac">Static BLE MAC (Optional)</label>
+          <input type="text" id="ble-edit-mac" placeholder="AA:BB:CC:DD:EE:FF" />
+        </div>
+        <div style="flex: 1;">
+          <label for="ble-edit-tx">Calibrated RSSI @ 1m (dBm)</label>
+          <input type="number" step="0.5" min="-95" max="-25" id="ble-edit-tx" />
+        </div>
+      </div>
+      <div class="row" style="margin-top: 12px;">
+        <button type="button" onclick="saveBleConfig()">Save BLE Settings</button>
+        <button type="button" class="green" id="btn-ble-cal" onclick="startBleCalibration()">Calibrate @ 1m (6s)</button>
+        <button type="button" class="secondary" onclick="rotateBleCredentials()">Rotate Token/Secret</button>
+        <button type="button" class="secondary" onclick="loadPairingQr()">Show Pairing QR</button>
+      </div>
+      <div id="ble-qr-wrap" class="sample-block hidden" style="margin-top: 12px;">
+        <div class="row" style="align-items: flex-end; gap: 8px; margin-bottom: 10px;">
+          <div style="flex: 1;">
+            <label for="ble-qr-base-url">Gate Base URL (for App Wi-Fi API &amp; Logs)</label>
+            <input type="text" id="ble-qr-base-url" placeholder="https://192.168.1.x:7000" />
+          </div>
+          <button type="button" class="secondary" onclick="loadPairingQr()">Refresh QR</button>
+          <button type="button" class="secondary" onclick="copyPairingJson()">Copy JSON</button>
+        </div>
+        <div style="display: flex; flex-direction: column; align-items: center; gap: 8px;">
+          <img id="ble-qr-img" alt="User Phone Pairing QR" style="width: 240px; height: 240px; background: #fff; border-radius: 8px; border: 1px solid var(--border); padding: 4px; image-rendering: pixelated;" />
+          <div style="font-size: 0.78rem; color: var(--muted); text-align: center;">
+            Scan once in the Companion Mobile App to pair this phone with its HMAC secret key.
+          </div>
+        </div>
+        <textarea id="ble-qr-json" readonly rows="3" style="width: 100%; margin-top: 8px; font-family: monospace; font-size: 0.75rem;"></textarea>
+      </div>
+      <div id="ble-modal-msg" class="msg"></div>
+    </div>
+  </div>
+
   <script>
     let adminToken = sessionStorage.getItem("gate_admin_token") || "";
     let allUsers = [];
     let usbCamConnected = false;
+    let bleServiceUuid = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
+    let bleLiveByUserId = {};
     let photoObjectUrls = [];
     let pendingPhotoUser = null;
+    let activeBleUserId = null;
+    let calPollTimer = null;
 
     function setMsg(id, text, type = "") {
       const el = document.getElementById(id);
@@ -365,6 +427,12 @@
         ]);
         allUsers = usersRes.users || [];
         usbCamConnected = Boolean(healthRes.camera && healthRes.camera.camera_connected);
+        const bp = healthRes.ble_proximity || {};
+        if (bp.service_uuid) bleServiceUuid = bp.service_uuid;
+        bleLiveByUserId = {};
+        for (const dev of (bp.authorized_devices || [])) {
+          bleLiveByUserId[dev.user_id] = dev;
+        }
         document.getElementById("stat-total").textContent = allUsers.length;
         document.getElementById("stat-active").textContent = allUsers.filter(u => u.is_active).length;
         document.getElementById("stat-samples").textContent = allUsers.reduce((acc, u) => acc + (u.sample_count || 0), 0);
@@ -428,12 +496,19 @@
             <div class="meta-list">
               <div>Role: <strong>${escapeHtml(u.role)}</strong></div>
               <div>Face Samples: <strong>${u.sample_count}</strong></div>
+              <div>BLE Token: <strong><code>${escapeHtml(u.ble_token || "Auto")}</code></strong></div>
               <div>BLE MAC: <strong>${escapeHtml(u.ble_mac || "Not set")}</strong></div>
+              <div>1m TxPower: <strong>${u.tx_power_1m ?? -59} dBm</strong></div>
+              ${bleLiveByUserId[u.id] && bleLiveByUserId[u.id].fresh
+                ? `<div>Live Phone: <strong style="color: var(--green);">${bleLiveByUserId[u.id].distance_m}m (${bleLiveByUserId[u.id].smooth_rssi} dBm)</strong></div>`
+                : ""
+              }
               <div>Enrolled: <strong>${escapeHtml(formatDate(u.created_at))}</strong></div>
               <div>ID: <strong>#${u.id}</strong></div>
             </div>
             <div class="person-actions">
               <button type="button" class="secondary" onclick="viewEmbedding(${u.id})">View Embedding</button>
+              <button type="button" class="secondary" onclick="openBleModal(${u.id})">Phone BLE / 1m Cal</button>
               <button type="button" class="secondary" onclick="toggleUser(${u.id}, ${!u.is_active})">${u.is_active ? "Disable" : "Enable"}</button>
               <button type="button" class="secondary" onclick="promptPhotoUpload(${u.id})">Update Photo</button>
               <button type="button" class="green" onclick="captureUsbPhoto(${u.id})" ${usbCamConnected ? "" : "disabled"}>USB Cam</button>
@@ -588,8 +663,151 @@
       }
     }
 
+    function openBleModal(userId) {
+      const user = allUsers.find(u => u.id === userId);
+      if (!user) return;
+      activeBleUserId = userId;
+      document.getElementById("ble-modal-title").textContent = `${user.name} — Phone BLE Provisioning`;
+      document.getElementById("ble-modal-meta").textContent = `User #${user.id} (${user.role})`;
+      document.getElementById("ble-service-uuid").textContent = bleServiceUuid;
+      document.getElementById("ble-user-token").textContent = user.ble_token || "-";
+      document.getElementById("ble-user-secret").textContent = user.ble_secret || "-";
+      document.getElementById("ble-edit-mac").value = user.ble_mac || "";
+      document.getElementById("ble-edit-tx").value = user.tx_power_1m ?? -59;
+      document.getElementById("ble-qr-base-url").value = window.location.origin;
+      document.getElementById("ble-qr-wrap").classList.add("hidden");
+      document.getElementById("ble-qr-img").removeAttribute("src");
+      document.getElementById("ble-qr-json").value = "";
+      setMsg("ble-modal-msg", "");
+      document.getElementById("ble-modal").classList.remove("hidden");
+    }
+
+    function closeBleModal() {
+      if (calPollTimer) {
+        clearTimeout(calPollTimer);
+        calPollTimer = null;
+      }
+      activeBleUserId = null;
+      document.getElementById("ble-qr-wrap").classList.add("hidden");
+      document.getElementById("ble-modal").classList.add("hidden");
+    }
+
+    async function loadPairingQr() {
+      if (!activeBleUserId) return;
+      const baseUrl = document.getElementById("ble-qr-base-url").value.trim();
+      const qs = baseUrl ? `?base_url=${encodeURIComponent(baseUrl)}` : "";
+      try {
+        const res = await apiFetch(`/api/users/${activeBleUserId}/pairing-qr${qs}`);
+        document.getElementById("ble-qr-img").src =
+          "data:image/svg+xml;charset=utf-8," + encodeURIComponent(res.svg);
+        document.getElementById("ble-qr-json").value = res.payload_json;
+        document.getElementById("ble-qr-wrap").classList.remove("hidden");
+        setMsg("ble-modal-msg", `Pairing QR generated for ${res.name}.`, "ok");
+      } catch (err) {
+        setMsg("ble-modal-msg", err.message, "err");
+      }
+    }
+
+    async function copyPairingJson() {
+      const text = document.getElementById("ble-qr-json").value;
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        setMsg("ble-modal-msg", "Copied pairing JSON to clipboard.", "ok");
+      } catch (err) {
+        setMsg("ble-modal-msg", "Copy failed: " + err.message, "err");
+      }
+    }
+
+    async function copyText(elId) {
+      const text = document.getElementById(elId).textContent;
+      try {
+        await navigator.clipboard.writeText(text);
+        setMsg("ble-modal-msg", "Copied to clipboard.", "ok");
+      } catch (err) {
+        setMsg("ble-modal-msg", "Copy failed: " + err.message, "err");
+      }
+    }
+
+    async function saveBleConfig() {
+      if (!activeBleUserId) return;
+      const mac = document.getElementById("ble-edit-mac").value.trim();
+      const tx = Number(document.getElementById("ble-edit-tx").value);
+      try {
+        const res = await apiFetch(`/api/users/${activeBleUserId}/ble`, {
+          method: "POST",
+          body: JSON.stringify({
+            ble_mac: mac || null,
+            clear_mac: !mac,
+            tx_power_1m: tx,
+          }),
+        });
+        setMsg("ble-modal-msg", `Saved BLE settings (1m TxPower=${res.user.tx_power_1m} dBm).`, "ok");
+        await loadDirectory();
+      } catch (err) {
+        setMsg("ble-modal-msg", err.message, "err");
+      }
+    }
+
+    async function rotateBleCredentials() {
+      if (!activeBleUserId) return;
+      if (!confirm("Rotate this user's BLE token & HMAC secret? Old phone credentials will stop working.")) return;
+      try {
+        const res = await apiFetch(`/api/users/${activeBleUserId}/ble`, {
+          method: "POST",
+          body: JSON.stringify({ rotate_credentials: true }),
+        });
+        document.getElementById("ble-user-token").textContent = res.user.ble_token || "-";
+        document.getElementById("ble-user-secret").textContent = res.user.ble_secret || "-";
+        setMsg("ble-modal-msg", "Rotated BLE token and HMAC secret.", "ok");
+        await loadDirectory();
+        if (!document.getElementById("ble-qr-wrap").classList.contains("hidden")) {
+          await loadPairingQr();
+        }
+      } catch (err) {
+        setMsg("ble-modal-msg", err.message, "err");
+      }
+    }
+
+    async function startBleCalibration() {
+      if (!activeBleUserId) return;
+      const uid = activeBleUserId;
+      const btn = document.getElementById("btn-ble-cal");
+      btn.disabled = true;
+      setMsg("ble-modal-msg", "Hold authorized phone 1.0 m away and tap BLE transmit for 6 seconds...");
+      try {
+        await apiFetch(`/api/users/${uid}/ble/calibrate`, {
+          method: "POST",
+          body: JSON.stringify({ duration_sec: 6.0 }),
+        });
+        const pollCal = async () => {
+          if (activeBleUserId !== uid) return;
+          const st = await apiFetch(`/api/users/${uid}/ble/calibrate`);
+          if (st.status === "calibrating") {
+            setMsg("ble-modal-msg", `Calibrating... ${st.sample_count} sample(s), ${st.remaining_sec}s left`);
+            calPollTimer = setTimeout(pollCal, 800);
+          } else if (st.status === "completed") {
+            btn.disabled = false;
+            document.getElementById("ble-edit-tx").value = st.tx_power_1m;
+            setMsg("ble-modal-msg", `Calibrated @ 1m: ${st.tx_power_1m} dBm from ${st.sample_count} samples.`, "ok");
+            await loadDirectory();
+          } else {
+            btn.disabled = false;
+            setMsg("ble-modal-msg", `Calibration ended (${st.status}, ${st.sample_count} samples — need >= 3).`, "err");
+          }
+        };
+        calPollTimer = setTimeout(pollCal, 900);
+      } catch (err) {
+        btn.disabled = false;
+        setMsg("ble-modal-msg", err.message, "err");
+      }
+    }
+
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") closeEmbeddingModal();
+      if (e.key === "Escape") {
+        closeEmbeddingModal();
+        closeBleModal();
+      }
     });
 
     renderViewState();

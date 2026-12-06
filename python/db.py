@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import os
+import secrets
 import sqlite3
 import threading
 from dataclasses import dataclass
@@ -15,7 +16,16 @@ import numpy as np
 
 from config import (
     DEFAULT_ADMIN_PIN,
+    DEFAULT_BLE_REQUIRED,
+    DEFAULT_BLE_STRICT_DYNAMIC,
+    DEFAULT_CAMERA_FOCAL_PX,
+    DEFAULT_FACE_DISTANCE_REQUIRED,
+    DEFAULT_MAX_FACE_DISTANCE_M,
+    DEFAULT_MAX_PROXIMITY_M,
+    DEFAULT_PATH_LOSS_N,
+    DEFAULT_PROXIMITY_TTL_SEC,
     DEFAULT_SIMILARITY_THRESHOLD,
+    DEFAULT_TX_POWER_1M,
     DEFAULT_UNLOCK_DURATION_MS,
 )
 
@@ -51,8 +61,27 @@ class GalleryEntry:
     embedding: np.ndarray
 
 
+@dataclass(frozen=True)
+class BleCredential:
+    user_id: int
+    name: str
+    role: str
+    ble_mac: str | None
+    ble_token: str | None
+    ble_secret: str
+    tx_power_1m: float
+
+
+def _generate_ble_token() -> str:
+    return secrets.token_hex(6).upper()
+
+
+def _generate_ble_secret() -> str:
+    return secrets.token_hex(16)
+
+
 class GateDB:
-    """SQLite database wrapper for face enrollment and access auditing."""
+    """SQLite database wrapper for face enrollment, BLE proximity credentials, and access auditing."""
 
     def __init__(self, db_path: Path):
         self.db_path = db_path
@@ -73,6 +102,9 @@ class GateDB:
                     name TEXT NOT NULL COLLATE NOCASE UNIQUE,
                     role TEXT NOT NULL DEFAULT 'Resident',
                     ble_mac TEXT,
+                    ble_token TEXT,
+                    ble_secret TEXT,
+                    tx_power_1m REAL NOT NULL DEFAULT -59.0,
                     photo_jpeg BLOB,
                     is_active INTEGER NOT NULL DEFAULT 1,
                     created_at TEXT NOT NULL
@@ -93,6 +125,7 @@ class GateDB:
                     confidence REAL NOT NULL,
                     source TEXT NOT NULL,
                     decision TEXT NOT NULL,
+                    detail TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL
                 );
 
@@ -102,16 +135,54 @@ class GateDB:
                 );
                 """
             )
-            self._ensure_default_setting("admin_pin_hash", _hash_pin(DEFAULT_ADMIN_PIN))
-            self._ensure_default_setting("similarity_threshold", str(DEFAULT_SIMILARITY_THRESHOLD))
-            self._ensure_default_setting("unlock_duration_ms", str(DEFAULT_UNLOCK_DURATION_MS))
-            self._ensure_default_setting("ble_required", "false")
-            cols = {
+            defaults = {
+                "admin_pin_hash": _hash_pin(DEFAULT_ADMIN_PIN),
+                "similarity_threshold": str(DEFAULT_SIMILARITY_THRESHOLD),
+                "unlock_duration_ms": str(DEFAULT_UNLOCK_DURATION_MS),
+                "ble_required": "true" if DEFAULT_BLE_REQUIRED else "false",
+                "ble_strict_dynamic": "true" if DEFAULT_BLE_STRICT_DYNAMIC else "false",
+                "max_proximity_m": str(DEFAULT_MAX_PROXIMITY_M),
+                "proximity_ttl_sec": str(DEFAULT_PROXIMITY_TTL_SEC),
+                "path_loss_n": str(DEFAULT_PATH_LOSS_N),
+                "face_distance_required": "true" if DEFAULT_FACE_DISTANCE_REQUIRED else "false",
+                "max_face_distance_m": str(DEFAULT_MAX_FACE_DISTANCE_M),
+                "camera_focal_px": str(DEFAULT_CAMERA_FOCAL_PX),
+            }
+            for key, value in defaults.items():
+                self._ensure_default_setting(key, value)
+
+            user_cols = {
                 row["name"]
                 for row in self._conn.execute("PRAGMA table_info(users)").fetchall()
             }
-            if "photo_jpeg" not in cols:
-                self._conn.execute("ALTER TABLE users ADD COLUMN photo_jpeg BLOB")
+            user_migrations = {
+                "photo_jpeg": "BLOB",
+                "ble_token": "TEXT",
+                "ble_secret": "TEXT",
+                "tx_power_1m": f"REAL NOT NULL DEFAULT {DEFAULT_TX_POWER_1M}",
+            }
+            for col_name, col_type in user_migrations.items():
+                if col_name not in user_cols:
+                    self._conn.execute(f"ALTER TABLE users ADD COLUMN {col_name} {col_type}")
+
+            log_cols = {
+                row["name"]
+                for row in self._conn.execute("PRAGMA table_info(access_logs)").fetchall()
+            }
+            if "detail" not in log_cols:
+                self._conn.execute("ALTER TABLE access_logs ADD COLUMN detail TEXT NOT NULL DEFAULT ''")
+
+            # Backfill missing BLE credentials for existing Phase 1 enrolled users
+            missing_rows = self._conn.execute(
+                "SELECT id, ble_token, ble_secret FROM users WHERE ble_token IS NULL OR ble_secret IS NULL"
+            ).fetchall()
+            for r in missing_rows:
+                tok = r["ble_token"] or _generate_ble_token()
+                sec = r["ble_secret"] or _generate_ble_secret()
+                self._conn.execute(
+                    "UPDATE users SET ble_token = ?, ble_secret = ? WHERE id = ?",
+                    (tok, sec, int(r["id"])),
+                )
             self._conn.commit()
 
     def _ensure_default_setting(self, key: str, value: str) -> None:
@@ -147,6 +218,13 @@ class GateDB:
             "similarity_threshold": float(raw.get("similarity_threshold", DEFAULT_SIMILARITY_THRESHOLD)),
             "unlock_duration_ms": int(raw.get("unlock_duration_ms", DEFAULT_UNLOCK_DURATION_MS)),
             "ble_required": raw.get("ble_required", "false").lower() == "true",
+            "ble_strict_dynamic": raw.get("ble_strict_dynamic", "false").lower() == "true",
+            "max_proximity_m": float(raw.get("max_proximity_m", DEFAULT_MAX_PROXIMITY_M)),
+            "proximity_ttl_sec": float(raw.get("proximity_ttl_sec", DEFAULT_PROXIMITY_TTL_SEC)),
+            "path_loss_n": float(raw.get("path_loss_n", DEFAULT_PATH_LOSS_N)),
+            "face_distance_required": raw.get("face_distance_required", "false").lower() == "true",
+            "max_face_distance_m": float(raw.get("max_face_distance_m", DEFAULT_MAX_FACE_DISTANCE_M)),
+            "camera_focal_px": float(raw.get("camera_focal_px", DEFAULT_CAMERA_FOCAL_PX)),
         }
 
     def update_settings(
@@ -154,25 +232,42 @@ class GateDB:
         similarity_threshold: float | None = None,
         unlock_duration_ms: int | None = None,
         ble_required: bool | None = None,
+        ble_strict_dynamic: bool | None = None,
+        max_proximity_m: float | None = None,
+        proximity_ttl_sec: float | None = None,
+        path_loss_n: float | None = None,
+        face_distance_required: bool | None = None,
+        max_face_distance_m: float | None = None,
+        camera_focal_px: float | None = None,
     ) -> dict:
+        numeric_specs = [
+            ("similarity_threshold", similarity_threshold, float, 0.20, 0.85, "{:.3f}"),
+            ("unlock_duration_ms", unlock_duration_ms, int, 1000, 15000, "{}"),
+            ("max_proximity_m", max_proximity_m, float, 0.3, 15.0, "{:.2f}"),
+            ("proximity_ttl_sec", proximity_ttl_sec, float, 1.5, 60.0, "{:.1f}"),
+            ("path_loss_n", path_loss_n, float, 1.5, 4.5, "{:.2f}"),
+            ("max_face_distance_m", max_face_distance_m, float, 0.4, 8.0, "{:.2f}"),
+            ("camera_focal_px", camera_focal_px, float, 0.0, 4000.0, "{:.1f}"),
+        ]
+        bool_specs = [
+            ("ble_required", ble_required),
+            ("ble_strict_dynamic", ble_strict_dynamic),
+            ("face_distance_required", face_distance_required),
+        ]
         with self._lock:
-            if similarity_threshold is not None:
-                clamped_th = max(0.20, min(0.85, float(similarity_threshold)))
-                self._conn.execute(
-                    "INSERT OR REPLACE INTO settings (key, value) VALUES ('similarity_threshold', ?)",
-                    (f"{clamped_th:.3f}",),
-                )
-            if unlock_duration_ms is not None:
-                clamped_ms = max(1000, min(15000, int(unlock_duration_ms)))
-                self._conn.execute(
-                    "INSERT OR REPLACE INTO settings (key, value) VALUES ('unlock_duration_ms', ?)",
-                    (str(clamped_ms),),
-                )
-            if ble_required is not None:
-                self._conn.execute(
-                    "INSERT OR REPLACE INTO settings (key, value) VALUES ('ble_required', ?)",
-                    ("true" if ble_required else "false",),
-                )
+            for key, val, caster, lo, hi, fmt in numeric_specs:
+                if val is not None:
+                    clamped = max(lo, min(hi, caster(val)))
+                    self._conn.execute(
+                        "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
+                        (key, fmt.format(clamped)),
+                    )
+            for key, val in bool_specs:
+                if val is not None:
+                    self._conn.execute(
+                        "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
+                        (key, "true" if bool(val) else "false"),
+                    )
             self._conn.commit()
         return self.get_settings()
 
@@ -196,7 +291,7 @@ class GateDB:
 
         with self._lock:
             existing = self._conn.execute(
-                "SELECT id FROM users WHERE name = ?",
+                "SELECT id, ble_token, ble_secret FROM users WHERE name = ?",
                 (clean_name,),
             ).fetchone()
             if existing:
@@ -209,6 +304,12 @@ class GateDB:
                 if photo_blob is not None:
                     updates.append("photo_jpeg = ?")
                     params.append(photo_blob)
+                if not existing["ble_token"]:
+                    updates.append("ble_token = ?")
+                    params.append(_generate_ble_token())
+                if not existing["ble_secret"]:
+                    updates.append("ble_secret = ?")
+                    params.append(_generate_ble_secret())
                 params.append(user_id)
                 self._conn.execute(
                     f"UPDATE users SET {', '.join(updates)} WHERE id = ?",
@@ -216,8 +317,20 @@ class GateDB:
                 )
             else:
                 cur = self._conn.execute(
-                    "INSERT INTO users (name, role, ble_mac, photo_jpeg, is_active, created_at) VALUES (?, ?, ?, ?, 1, ?)",
-                    (clean_name, clean_role, clean_mac, photo_blob, now),
+                    """
+                    INSERT INTO users (name, role, ble_mac, ble_token, ble_secret, tx_power_1m, photo_jpeg, is_active, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
+                    """,
+                    (
+                        clean_name,
+                        clean_role,
+                        clean_mac,
+                        _generate_ble_token(),
+                        _generate_ble_secret(),
+                        DEFAULT_TX_POWER_1M,
+                        photo_blob,
+                        now,
+                    ),
                 )
                 user_id = int(cur.lastrowid)
 
@@ -232,7 +345,8 @@ class GateDB:
         with self._lock:
             row = self._conn.execute(
                 """
-                SELECT u.id, u.name, u.role, u.ble_mac, u.is_active, u.created_at,
+                SELECT u.id, u.name, u.role, u.ble_mac, u.ble_token, u.ble_secret,
+                       u.tx_power_1m, u.is_active, u.created_at,
                        (u.photo_jpeg IS NOT NULL) AS has_photo,
                        COUNT(e.id) AS sample_count
                 FROM users u
@@ -248,7 +362,8 @@ class GateDB:
         with self._lock:
             rows = self._conn.execute(
                 """
-                SELECT u.id, u.name, u.role, u.ble_mac, u.is_active, u.created_at,
+                SELECT u.id, u.name, u.role, u.ble_mac, u.ble_token, u.ble_secret,
+                       u.tx_power_1m, u.is_active, u.created_at,
                        (u.photo_jpeg IS NOT NULL) AS has_photo,
                        COUNT(e.id) AS sample_count
                 FROM users u
@@ -258,6 +373,67 @@ class GateDB:
                 """
             ).fetchall()
             return [dict(r) for r in rows]
+
+    def update_user_ble(
+        self,
+        user_id: int,
+        ble_mac: str | None = None,
+        clear_mac: bool = False,
+        tx_power_1m: float | None = None,
+        rotate_credentials: bool = False,
+    ) -> dict | None:
+        """Update per-user BLE MAC, calibrated 1 m TxPower, or rotate phone token/secret."""
+        with self._lock:
+            existing = self.get_user(user_id)
+            if existing is None:
+                return None
+            updates: list[str] = []
+            params: list = []
+            if clear_mac:
+                updates.append("ble_mac = NULL")
+            elif ble_mac is not None:
+                clean_mac = ble_mac.strip().upper() or None
+                updates.append("ble_mac = ?")
+                params.append(clean_mac)
+            if tx_power_1m is not None:
+                clamped_tx = max(-95.0, min(-25.0, float(tx_power_1m)))
+                updates.append("tx_power_1m = ?")
+                params.append(round(clamped_tx, 1))
+            if rotate_credentials:
+                updates.append("ble_token = ?")
+                params.append(_generate_ble_token())
+                updates.append("ble_secret = ?")
+                params.append(_generate_ble_secret())
+            if updates:
+                params.append(user_id)
+                self._conn.execute(
+                    f"UPDATE users SET {', '.join(updates)} WHERE id = ?",
+                    params,
+                )
+                self._conn.commit()
+        return self.get_user(user_id)
+
+    def load_ble_credentials(self) -> list[BleCredential]:
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT id, name, role, ble_mac, ble_token, ble_secret, tx_power_1m
+                FROM users
+                WHERE is_active = 1
+                """
+            ).fetchall()
+        return [
+            BleCredential(
+                user_id=int(r["id"]),
+                name=r["name"],
+                role=r["role"],
+                ble_mac=r["ble_mac"],
+                ble_token=r["ble_token"],
+                ble_secret=r["ble_secret"] or "",
+                tx_power_1m=float(r["tx_power_1m"] if r["tx_power_1m"] is not None else DEFAULT_TX_POWER_1M),
+            )
+            for r in rows
+        ]
 
     def get_user_photo(self, user_id: int) -> bytes | None:
         with self._lock:
@@ -344,15 +520,17 @@ class GateDB:
         confidence: float,
         source: str,
         decision: str,
+        detail: str = "",
     ) -> dict:
         now = _utc_now_iso()
+        clean_detail = str(detail or "").strip()
         with self._lock:
             cur = self._conn.execute(
                 """
-                INSERT INTO access_logs (user_id, detected_name, confidence, source, decision, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO access_logs (user_id, detected_name, confidence, source, decision, detail, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (user_id, detected_name, round(float(confidence), 4), source, decision, now),
+                (user_id, detected_name, round(float(confidence), 4), source, decision, clean_detail, now),
             )
             self._conn.commit()
             log_id = int(cur.lastrowid)
@@ -363,6 +541,7 @@ class GateDB:
             "confidence": round(float(confidence), 4),
             "source": source,
             "decision": decision,
+            "detail": clean_detail,
             "created_at": now,
         }
 
@@ -371,7 +550,7 @@ class GateDB:
         with self._lock:
             rows = self._conn.execute(
                 """
-                SELECT id, user_id, detected_name, confidence, source, decision, created_at
+                SELECT id, user_id, detected_name, confidence, source, decision, detail, created_at
                 FROM access_logs
                 ORDER BY id DESC
                 LIMIT ?
@@ -379,3 +558,38 @@ class GateDB:
                 (safe_limit,),
             ).fetchall()
             return [dict(r) for r in rows]
+
+    def list_user_logs(self, user_id: int, limit: int = 40) -> dict:
+        """Return access logs and aggregate counters strictly scoped to one user_id."""
+        safe_limit = max(1, min(200, int(limit)))
+        uid = int(user_id)
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT id, user_id, detected_name, confidence, source, decision, detail, created_at
+                FROM access_logs
+                WHERE user_id = ?
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (uid, safe_limit),
+            ).fetchall()
+            summary_row = self._conn.execute(
+                """
+                SELECT
+                    SUM(CASE WHEN LOWER(decision) LIKE 'granted%' THEN 1 ELSE 0 END) AS total_granted,
+                    SUM(CASE WHEN LOWER(decision) LIKE 'denied%' THEN 1 ELSE 0 END) AS total_denied,
+                    MAX(CASE WHEN LOWER(decision) LIKE 'granted%' THEN created_at ELSE NULL END) AS last_granted_at
+                FROM access_logs
+                WHERE user_id = ?
+                """,
+                (uid,),
+            ).fetchone()
+        return {
+            "logs": [dict(r) for r in rows],
+            "summary": {
+                "total_granted": int((summary_row["total_granted"] or 0) if summary_row else 0),
+                "total_denied": int((summary_row["total_denied"] or 0) if summary_row else 0),
+                "last_granted_at": summary_row["last_granted_at"] if summary_row else None,
+            },
+        }
