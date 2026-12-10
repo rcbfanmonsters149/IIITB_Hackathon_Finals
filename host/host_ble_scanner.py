@@ -13,6 +13,7 @@ import asyncio
 import json
 import os
 import signal
+import ssl
 import sys
 import time
 import urllib.error
@@ -49,7 +50,7 @@ def load_bridge_secret(explicit_secret: str | None, secret_file: Path) -> str:
     )
 
 
-def post_json(url: str, payload: dict, secret: str, timeout: float = 2.0) -> dict | None:
+def post_json(url: str, payload: dict, secret: str, timeout: float = 2.0) -> tuple[dict | None, int | None]:
     body = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
         url,
@@ -60,13 +61,19 @@ def post_json(url: str, payload: dict, secret: str, timeout: float = 2.0) -> dic
             "X-BLE-Bridge-Secret": secret,
         },
     )
+    ctx = None
+    if url.startswith("https://127.0.0.1") or url.startswith("https://localhost"):
+        ctx = ssl._create_unverified_context()
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
             raw = resp.read().decode("utf-8", errors="ignore")
-            return json.loads(raw) if raw else {}
+            return (json.loads(raw) if raw else {}), int(resp.status)
+    except urllib.error.HTTPError as exc:
+        print(f"[host_ble_scanner] POST {url} HTTP {exc.code}: {exc.reason}", file=sys.stderr, flush=True)
+        return None, int(exc.code)
     except Exception as exc:
         print(f"[host_ble_scanner] POST {url} failed: {exc}", file=sys.stderr, flush=True)
-        return None
+        return None, None
 
 
 async def run_scanner(
@@ -77,10 +84,23 @@ async def run_scanner(
     scan_all: bool,
     min_interval_sec: float,
     heartbeat_sec: float,
+    secret_file: Path | None = None,
+    explicit_secret: str | None = None,
 ) -> None:
     base = gate_url.rstrip("/")
     sighting_url = f"{base}/api/ble/sighting"
     heartbeat_url = f"{base}/api/ble/heartbeat"
+    active_secret = {"val": secret}
+
+    def maybe_reload_secret(status_code: int | None) -> None:
+        if status_code == 401 and secret_file is not None and not explicit_secret:
+            try:
+                refreshed = load_bridge_secret(None, secret_file)
+                if refreshed != active_secret["val"]:
+                    active_secret["val"] = refreshed
+                    print("[host_ble_scanner] Reloaded updated .ble_bridge_secret after 401.", flush=True)
+            except Exception:
+                pass
 
     last_sent: dict[str, float] = {}
     queue: asyncio.Queue[dict] = asyncio.Queue(maxsize=256)
@@ -143,7 +163,10 @@ async def run_scanner(
             except asyncio.TimeoutError:
                 continue
             try:
-                res = await asyncio.to_thread(post_json, sighting_url, item, secret)
+                res, status_code = await asyncio.to_thread(
+                    post_json, sighting_url, item, active_secret["val"]
+                )
+                maybe_reload_secret(status_code)
                 if res and res.get("authorized"):
                     print(
                         f"[BLE OK] user={res.get('name')} method={res.get('auth_method')} "
@@ -156,12 +179,13 @@ async def run_scanner(
     async def heartbeat_loop() -> None:
         while not stop_event.is_set():
             try:
-                await asyncio.to_thread(
+                _res, status_code = await asyncio.to_thread(
                     post_json,
                     heartbeat_url,
                     {"adapter": adapter},
-                    secret,
+                    active_secret["val"],
                 )
+                maybe_reload_secret(status_code)
             except Exception as exc:
                 print(f"[host_ble_scanner] heartbeat_loop error: {exc}", file=sys.stderr, flush=True)
             try:
@@ -247,6 +271,8 @@ def main() -> None:
             scan_all=args.all_devices,
             min_interval_sec=max(0.05, args.min_interval),
             heartbeat_sec=max(2.0, args.heartbeat_sec),
+            secret_file=args.secret_file,
+            explicit_secret=args.secret,
         )
     )
 

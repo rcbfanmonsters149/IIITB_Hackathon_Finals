@@ -251,7 +251,19 @@ class GateViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                 }
-                else -> Unit
+                is ApiResult.HttpFailure -> {
+                    if (_uiState.value.isBroadcasting) {
+                        _uiState.update {
+                            it.copy(offlineModeNote = "Gate rejected phone tap (${tapRes.code}): ${tapRes.message}")
+                        }
+                    }
+                }
+                is ApiResult.TlsMismatch -> {
+                    if (_uiState.value.isBroadcasting) {
+                        _uiState.update { it.copy(offlineModeNote = tapRes.message) }
+                    }
+                }
+                is ApiResult.NetworkFailure -> Unit
             }
         }
 
@@ -287,7 +299,18 @@ class GateViewModel(application: Application) : AndroidViewModel(application) {
                         is ApiResult.Success -> {
                             _uiState.update { st ->
                                 val unlocked = st.doorUnlockedConfirmed || res.data.doorCountdown.active
-                                st.copy(liveStatus = res.data, doorUnlockedConfirmed = unlocked)
+                                st.copy(
+                                    liveStatus = res.data,
+                                    doorUnlockedConfirmed = unlocked,
+                                    offlineModeNote = if (unlocked) null else st.offlineModeNote,
+                                )
+                            }
+                        }
+                        is ApiResult.HttpFailure -> {
+                            if (res.code == 401 || res.code == 403 || res.code == 404) {
+                                _uiState.update {
+                                    it.copy(offlineModeNote = "Gate auth error (${res.code}): ${res.message}")
+                                }
                             }
                         }
                         else -> Unit

@@ -8,6 +8,7 @@ import json
 import math
 import os
 import secrets
+import socket
 import sys
 import threading
 import time
@@ -1771,6 +1772,20 @@ async def api_phone_proximity_tap(request: Request):
     }
 
 
+def _detect_lan_ipv4() -> str | None:
+    """Return the host's primary non-loopback LAN IPv4 address if available."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.settimeout(0.3)
+            sock.connect(("8.8.8.8", 80))
+            ip = sock.getsockname()[0]
+            if ip and not ip.startswith("127."):
+                return ip
+    except OSError:
+        pass
+    return None
+
+
 async def api_user_pairing_qr(user_id: int, request: Request):
     """Generate a one-time onboarding pairing JSON + crisp ISO-18004 QR SVG for mobile app setup."""
     _require_admin(request)
@@ -1779,12 +1794,18 @@ async def api_user_pairing_qr(user_id: int, request: Request):
         raise HTTPException(status_code=404, detail="User not found.")
 
     override_url = str(request.query_params.get("base_url", "")).strip().rstrip("/")
-    if override_url:
+    if override_url and not override_url.startswith(("http://127.0.0.1", "http://localhost", "https://127.0.0.1", "https://localhost")):
         base_url = override_url
     else:
         scheme = (request.headers.get("X-Forwarded-Proto") or request.url.scheme or "https").split(",")[0].strip()
         host = (request.headers.get("X-Forwarded-Host") or request.headers.get("Host") or request.url.netloc or "").split(",")[0].strip()
-        base_url = f"{scheme}://{host}".rstrip("/") if host else ""
+        host_name = host.split(":")[0].lower()
+        if (not host or host_name in ("127.0.0.1", "localhost")) and not override_url:
+            lan_ip = _detect_lan_ipv4()
+            if lan_ip:
+                port_part = f":{host.split(':', 1)[1]}" if ":" in host else ":7000"
+                host = f"{lan_ip}{port_part}"
+        base_url = override_url or (f"{scheme}://{host}".rstrip("/") if host else "")
 
     payload = {
         "v": 1,
