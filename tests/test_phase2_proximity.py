@@ -298,6 +298,12 @@ def _setup_mocked_main(tmp_path: Path, monkeypatch):
         def info(self, *_args):
             pass
 
+        def warning(self, *_args):
+            pass
+
+        def error(self, *_args):
+            pass
+
         def debug(self, *_args):
             pass
 
@@ -1056,3 +1062,172 @@ def test_camera_worker_skips_retrigger_while_denied_or_unlocked():
     state["val"] = "LOCKED"
     worker._process_matches([unknown], settings=settings)
     assert len(decisions) == 2
+
+
+def test_pending_30s_window_tap_then_ble_unlock_and_timeout(tmp_path: Path, monkeypatch):
+    main_mod = _setup_mocked_main(tmp_path, monkeypatch)
+    try:
+        bridge_calls: list[tuple[str, tuple]] = []
+        monkeypatch.setattr(main_mod.Bridge, "call", lambda m, *a: bridge_calls.append((m, a)) or "OK")
+        monkeypatch.setattr(main_mod, "_detect_lan_ipv4", lambda: "192.168.1.88")
+
+        client = TestClient(main_mod.ui.app, raise_server_exceptions=False)
+        admin_hdrs = {"X-Admin-Token": client.post("/api/auth/login", json={"pin": "4321"}).json()["token"]}
+        bridge_hdrs = {"X-BLE-Bridge-Secret": "test-bridge-secret-123456"}
+
+        alice = main_mod.db.enroll_user_sample("Alice", _dummy_embedding(0.25), role="Resident")
+        bob = main_mod.db.enroll_user_sample("Bob", _dummy_embedding(0.55), role="Staff")
+        main_mod.refresh_gallery()
+
+        # Pairing QR replaces loopback ?base_url=127.0.0.1 with detected LAN IPv4
+        qr = client.get(
+            f"/api/users/{alice['id']}/pairing-qr?base_url=http://127.0.0.1:7000",
+            headers=admin_hdrs,
+        )
+        assert qr.status_code == 200
+        assert qr.json()["payload"]["base_url"] == "http://192.168.1.88:7000"
+
+        def phone_hdrs(user: dict, method: str, path: str):
+            ts = int(time.time())
+            sig = hmac.new(
+                bytes.fromhex(user["ble_secret"]),
+                f"{method.upper()}:{path}:{ts}".encode("utf-8"),
+                hashlib.sha256,
+            ).hexdigest()
+            return {
+                "X-Phone-User-Id": str(user["id"]),
+                "X-Phone-Timestamp": str(ts),
+                "X-Phone-Signature": sig,
+            }
+
+        # Enable BLE 2FA + Strict Dynamic mode
+        assert (
+            client.post(
+                "/api/settings",
+                headers=admin_hdrs,
+                json={"ble_required": True, "ble_strict_dynamic": True, "max_proximity_m": 1.5},
+            ).status_code
+            == 200
+        )
+
+        # Tap before face verify -> 409 NO_PENDING_VERIFICATION
+        pre_tap = client.post("/api/phone/proximity-tap", headers=phone_hdrs(alice, "POST", "/api/phone/proximity-tap"))
+        assert pre_tap.status_code == 409
+        assert pre_tap.json()["reason"] == "NO_PENDING_VERIFICATION"
+
+        # Pre-session BLE sighting must NOT bypass post-face timer check
+        pre_payload = compute_rotating_ble_token(alice["id"], alice["ble_secret"], int(time.time() // 30))
+        client.post(
+            "/api/ble/sighting",
+            headers=bridge_hdrs,
+            json={"rssi": -55, "manufacturer_data_hex": {"65535": pre_payload.hex()}},
+        )
+
+        # Step 1: Verify Alice's face -> starts 30s pending window & wipes stale BLE cache
+        monkeypatch.setattr(main_mod.engine, "decode_base64_image", lambda _b64: np.zeros((240, 320, 3), dtype=np.uint8))
+        monkeypatch.setattr(
+            main_mod.engine,
+            "recognize_frame",
+            lambda *_a, **_kw: (
+                [DetectionMatch("Alice", alice["id"], "Resident", None, 0.74, 0.96, (20, 20, 80, 80), granted=True)],
+                np.zeros((240, 320, 3), dtype=np.uint8),
+            ),
+        )
+        v_res = client.post("/api/verify-image", json={"image_base64": "ZmFrZQ=="})
+        assert v_res.status_code == 200
+        assert v_res.json()["decision"] == "WAIT_PROXIMITY"
+        assert v_res.json()["pending_verification"]["active"] is True
+
+        # Wrong user tapping -> 403 USER_MISMATCH
+        wrong_tap = client.post("/api/phone/proximity-tap", headers=phone_hdrs(bob, "POST", "/api/phone/proximity-tap"))
+        assert wrong_tap.status_code == 403
+        assert wrong_tap.json()["reason"] == "USER_MISMATCH"
+
+        # Alice taps button BEFORE BLE arrives -> 409 PHONE_NOT_DETECTED (pre-session wiped), marks phone_tap_received=True
+        tap1 = client.post("/api/phone/proximity-tap", headers=phone_hdrs(alice, "POST", "/api/phone/proximity-tap"))
+        assert tap1.status_code == 409
+        assert tap1.json()["reason"] == "PHONE_NOT_DETECTED"
+        assert client.get("/api/health").json()["pending_verification"]["phone_tap_received"] is True
+
+        # Out-of-range BLE sighting (-82 dBm ~ 8.3m) -> updates distance, does NOT unlock
+        far_res = client.post(
+            "/api/ble/sighting",
+            headers=bridge_hdrs,
+            json={"rssi": -82, "manufacturer_data_hex": {"65535": pre_payload.hex()}},
+        )
+        assert far_res.status_code == 200
+        assert far_res.json()["pending_outcome"]["unlocked"] is False
+
+        # Step closer into range (-48 dBm brings EMA well below 1.5m) -> auto-unlocks door!
+        for _ in range(3):
+            near_res = client.post(
+                "/api/ble/sighting",
+                headers=bridge_hdrs,
+                json={"rssi": -48, "manufacturer_data_hex": {"65535": pre_payload.hex()}},
+            )
+            if near_res.json().get("pending_outcome", {}).get("unlocked"):
+                break
+        assert near_res.json()["pending_outcome"]["unlocked"] is True
+        assert client.get("/api/health").json()["door_countdown"]["active"] is True
+        assert any(m == "unlock_door" for m, _a in bridge_calls)
+
+        # Phone logs now contain Alice's granted BLE entry
+        alice_logs = client.get("/api/phone/logs", headers=phone_hdrs(alice, "GET", "/api/phone/logs")).json()
+        assert alice_logs["summary"]["total_granted"] >= 1
+
+        # Simulate timeout expiry path cleanly
+        main_mod.mpu_leds.set_standby()
+        bridge_calls.clear()
+        v2 = client.post("/api/verify-image", json={"image_base64": "ZmFrZQ=="})
+        assert v2.json()["decision"] == "WAIT_PROXIMITY"
+        sid = v2.json()["pending_verification"]["session_id"]
+        main_mod.pending_mgr._timer_fired(sid)
+        assert ("deny_access", ()) in bridge_calls
+        assert main_mod.mpu_leds.get_deny_countdown_info()["active"] is True
+    finally:
+        main_mod.pending_mgr.stop()
+        main_mod.mpu_leds.stop()
+        main_mod.db.close()
+
+
+def test_host_ble_scanner_reloads_secret_and_posts(tmp_path: Path):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    sec_file = tmp_path / ".ble_bridge_secret"
+    sec_file.write_text("old-secret", encoding="utf-8")
+    state = {"expected": "new-secret", "seen": []}
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            pass
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length) or b"{}")
+            hdr = self.headers.get("X-BLE-Bridge-Secret", "")
+            if hdr != state["expected"]:
+                self.send_response(401)
+                self.end_headers()
+                return
+            state["seen"].append((self.path, body))
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"ok": True, "authorized": True}).encode("utf-8"))
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        base = f"http://127.0.0.1:{srv.server_port}"
+        res1, code1 = host_ble_scanner.post_json(f"{base}/api/ble/heartbeat", {"adapter": "hci0"}, "old-secret")
+        assert code1 == 401 and res1 is None
+
+        # Simulate container rotating secret and host scanner reloading it
+        sec_file.write_text("new-secret", encoding="utf-8")
+        reloaded = host_ble_scanner.load_bridge_secret(None, sec_file)
+        res2, code2 = host_ble_scanner.post_json(f"{base}/api/ble/heartbeat", {"adapter": "hci0"}, reloaded)
+        assert code2 == 200 and res2["ok"] is True
+    finally:
+        srv.shutdown()
+        srv.server_close()

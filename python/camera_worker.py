@@ -363,6 +363,10 @@ class CameraWorker:
             if cap is not None:
                 cap.release()
 
+    def reset_cycle(self) -> None:
+        """Reset face-match streak and wait timers after unlock/deny/lock transitions."""
+        self._reset_streak_and_wait()
+
     def _reset_streak_and_wait(self) -> None:
         self._streak_user_id = None
         self._streak_count = 0
@@ -386,6 +390,7 @@ class CameraWorker:
         now = time.monotonic()
         gate_state = self._get_gate_state() if self._get_gate_state is not None else "LOCKED"
         if gate_state in ("UNLOCKED", "DENIED"):
+            self._reset_streak_and_wait()
             return
 
         if not matches:

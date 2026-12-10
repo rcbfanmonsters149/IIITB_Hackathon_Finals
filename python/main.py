@@ -792,7 +792,7 @@ def _on_pending_proximity_timeout(expired_session: dict) -> None:
         "ble_auth_method": expired_session.get("last_ble_auth_method"),
         "face_distance_m": face_dist,
     }
-    logger.warning(f"30s proximity verification timed out for {name}: {detail}")
+    getattr(logger, "warning", logger.info)(f"30s proximity verification timed out for {name}: {detail}")
     handle_access_decision(synth_match, source=source, evaluation=eval_payload)
 
 
@@ -978,6 +978,7 @@ def handle_access_decision(
     evaluation: dict | None = None,
 ) -> dict:
     pending_mgr.clear()
+    camera_worker.reset_cycle()
     settings = db.get_settings()
     granted = (
         evaluation["decision"] == "GRANTED"
@@ -1788,24 +1789,34 @@ def _detect_lan_ipv4() -> str | None:
 
 async def api_user_pairing_qr(user_id: int, request: Request):
     """Generate a one-time onboarding pairing JSON + crisp ISO-18004 QR SVG for mobile app setup."""
+    from urllib.parse import urlsplit
+
     _require_admin(request)
     user = db.get_user(user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="User not found.")
 
     override_url = str(request.query_params.get("base_url", "")).strip().rstrip("/")
-    if override_url and not override_url.startswith(("http://127.0.0.1", "http://localhost", "https://127.0.0.1", "https://localhost")):
-        base_url = override_url
+    if override_url:
+        parsed = urlsplit(override_url if "://" in override_url else f"https://{override_url}")
+        scheme = parsed.scheme or "https"
+        host_only = (parsed.hostname or "").lower()
+        port_part = f":{parsed.port}" if parsed.port else ""
+        if host_only in ("127.0.0.1", "localhost", "::1", ""):
+            lan_ip = _detect_lan_ipv4()
+            base_url = f"{scheme}://{lan_ip}{port_part}" if lan_ip else override_url
+        else:
+            base_url = override_url
     else:
         scheme = (request.headers.get("X-Forwarded-Proto") or request.url.scheme or "https").split(",")[0].strip()
         host = (request.headers.get("X-Forwarded-Host") or request.headers.get("Host") or request.url.netloc or "").split(",")[0].strip()
         host_name = host.split(":")[0].lower()
-        if (not host or host_name in ("127.0.0.1", "localhost")) and not override_url:
+        if not host or host_name in ("127.0.0.1", "localhost"):
             lan_ip = _detect_lan_ipv4()
             if lan_ip:
                 port_part = f":{host.split(':', 1)[1]}" if ":" in host else ":7000"
                 host = f"{lan_ip}{port_part}"
-        base_url = override_url or (f"{scheme}://{host}".rstrip("/") if host else "")
+        base_url = f"{scheme}://{host}".rstrip("/") if host else ""
 
     payload = {
         "v": 1,
@@ -1899,6 +1910,7 @@ async def api_door_unlock(request: Request):
 async def api_door_lock(request: Request):
     _require_admin(request)
     pending_mgr.clear()
+    camera_worker.reset_cycle()
     mpu_leds.set_standby()
     res = _safe_bridge_call("lock_now")
     ui.send_message(

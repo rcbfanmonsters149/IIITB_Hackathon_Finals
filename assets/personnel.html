@@ -729,6 +729,9 @@
       const qs = baseUrl ? `?base_url=${encodeURIComponent(baseUrl)}` : "";
       try {
         const res = await apiFetch(`/api/users/${activeBleUserId}/pairing-qr${qs}`);
+        if (res.payload && res.payload.base_url) {
+          document.getElementById("ble-qr-base-url").value = res.payload.base_url;
+        }
         document.getElementById("ble-qr-img").src =
           "data:image/svg+xml;charset=utf-8," + encodeURIComponent(res.svg);
         document.getElementById("ble-qr-json").value = res.payload_json;
