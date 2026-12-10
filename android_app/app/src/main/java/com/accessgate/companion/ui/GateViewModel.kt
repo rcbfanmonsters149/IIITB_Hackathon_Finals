@@ -235,6 +235,24 @@ class GateViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
+
+            // Notify UNO Q 30s pending verification session that user tapped the phone button
+            when (val tapRes = apiClient.sendProximityTap(pairing)) {
+                is ApiResult.Success -> {
+                    if (_uiState.value.isBroadcasting) {
+                        if (tapRes.data.unlocked) {
+                            _uiState.update {
+                                it.copy(doorUnlockedConfirmed = true, offlineModeNote = null)
+                            }
+                        } else if (tapRes.data.detail.isNotBlank() &&
+                            tapRes.data.reason != "NO_PENDING_VERIFICATION"
+                        ) {
+                            _uiState.update { it.copy(offlineModeNote = tapRes.data.detail) }
+                        }
+                    }
+                }
+                else -> Unit
+            }
         }
 
         // High-resolution 15.0s countdown loop (ticks every 50ms, refreshes rotating BLE step cleanly if 30s window rolls)

@@ -176,3 +176,14 @@ data class ChallengeRequest(
     val timestamp: Long,
     val signature: String,
 )
+
+@Serializable
+data class ProximityTapResponse(
+    val ok: Boolean = false,
+    val unlocked: Boolean = false,
+    val decision: String = "",
+    val reason: String = "",
+    val detail: String = "",
+    @SerialName("ble_distance_m") val bleDistanceM: Double? = null,
+    @SerialName("smooth_rssi") val smoothRssi: Double? = null,
+)

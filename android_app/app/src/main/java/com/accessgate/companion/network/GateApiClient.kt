@@ -7,6 +7,7 @@ import com.accessgate.companion.data.PairingPayload
 import com.accessgate.companion.data.PhoneLogsResponse
 import com.accessgate.companion.data.PhoneProfileResponse
 import com.accessgate.companion.data.PhoneStatusResponse
+import com.accessgate.companion.data.ProximityTapResponse
 import com.accessgate.companion.security.CredentialStore
 import com.accessgate.companion.security.GateCrypto
 import kotlinx.coroutines.Dispatchers
@@ -167,6 +168,53 @@ class GateApiClient(private val credentialStore: CredentialStore) {
                 .build()
             executeRequest(base, req) { bytes ->
                 GateJson.decodeFromString(ChallengeResponse.serializer(), bytes.toString(Charsets.UTF_8))
+            }
+        }
+
+    suspend fun sendProximityTap(pairing: PairingPayload): ApiResult<ProximityTapResponse> =
+        withContext(Dispatchers.IO) {
+            val base = pairing.baseUrl.trimEnd('/')
+            if (base.isEmpty()) {
+                return@withContext ApiResult.NetworkFailure("No Gate URL configured.")
+            }
+            val signPath = "/api/phone/proximity-tap"
+            val ts = System.currentTimeMillis() / 1000L
+            val sig = GateCrypto.signPhoneApiRequest("POST", signPath, pairing.secret, ts)
+            val req = Request.Builder()
+                .url("$base$signPath")
+                .post("{}".toRequestBody(JSON_MEDIA))
+                .header("X-Phone-User-Id", pairing.userId.toString())
+                .header("X-Phone-Timestamp", ts.toString())
+                .header("X-Phone-Signature", sig)
+                .build()
+            try {
+                val client = clientForBaseUrl(base)
+                client.newCall(req).execute().use { resp ->
+                    val rawBytes = resp.body?.bytes() ?: ByteArray(0)
+                    if (resp.isSuccessful || resp.code == 409) {
+                        ApiResult.Success(
+                            GateJson.decodeFromString(
+                                ProximityTapResponse.serializer(),
+                                rawBytes.toString(Charsets.UTF_8),
+                            )
+                        )
+                    } else {
+                        val detail = parseDetail(rawBytes) ?: resp.message.ifBlank { "HTTP ${resp.code}" }
+                        ApiResult.HttpFailure(resp.code, detail)
+                    }
+                }
+            } catch (exc: SSLHandshakeException) {
+                if (exc.cause is CertificatePinMismatchException ||
+                    exc.message?.contains("fingerprint changed", ignoreCase = true) == true
+                ) {
+                    ApiResult.TlsMismatch(exc.cause?.message ?: exc.message ?: "TLS fingerprint changed.")
+                } else {
+                    ApiResult.NetworkFailure("TLS handshake failed: ${exc.localizedMessage ?: "error"}")
+                }
+            } catch (exc: CertificatePinMismatchException) {
+                ApiResult.TlsMismatch(exc.message ?: "TLS certificate fingerprint changed.")
+            } catch (exc: Exception) {
+                ApiResult.NetworkFailure(exc.localizedMessage ?: "Cannot reach Gate server.")
             }
         }
 

@@ -5,6 +5,7 @@ import com.accessgate.companion.data.PairingPayloadParser
 import com.accessgate.companion.data.PhoneLogsResponse
 import com.accessgate.companion.data.PhoneProfileResponse
 import com.accessgate.companion.data.PhoneStatusResponse
+import com.accessgate.companion.data.ProximityTapResponse
 import com.accessgate.companion.security.GateCrypto
 import com.accessgate.companion.ui.TimeUtils
 import org.junit.Assert.assertEquals
@@ -202,5 +203,33 @@ class GateCryptoAndProtocolTest {
         assertEquals("Web Camera", TimeUtils.formatSourceLabel("web_camera"))
         assertEquals("Web Camera", TimeUtils.formatSourceLabel("web_verify"))
         assertEquals("Admin Override", TimeUtils.formatSourceLabel("admin_override"))
+    }
+
+    @Test
+    fun proximityTapResponseDecodesUnlockedAndWaitPayloads() {
+        val waitJson = """
+            {
+              "ok": false,
+              "unlocked": false,
+              "reason": "WAITING_NEW_SIGNAL",
+              "detail": "Phone token verified; awaiting fresh BLE RSSI measurement on hci0 within 1.50m."
+            }
+        """.trimIndent()
+        val waitResp = GateJson.decodeFromString(ProximityTapResponse.serializer(), waitJson)
+        assertFalse(waitResp.unlocked)
+        assertEquals("WAITING_NEW_SIGNAL", waitResp.reason)
+
+        val okJson = """
+            {
+              "ok": true,
+              "unlocked": true,
+              "decision": "GRANTED",
+              "ble_distance_m": 0.85,
+              "smooth_rssi": -58.0
+            }
+        """.trimIndent()
+        val okResp = GateJson.decodeFromString(ProximityTapResponse.serializer(), okJson)
+        assertTrue(okResp.unlocked)
+        assertEquals("GRANTED", okResp.decision)
     }
 }
