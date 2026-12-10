@@ -3,665 +3,559 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>UNO Q Face Access Gate</title>
+  <title>UNO Q Face &amp; Proximity Access Gate</title>
   <style>
     :root {
-      --bg: #ffffff;
-      --card: #ffffff;
-      --border: #d0d7de;
-      --text: #1f2328;
-      --muted: #59636e;
-      --accent: #2563eb;
-      --green: #16a34a;
-      --red: #dc2626;
-      --amber: #b45309;
+      --bg: #0a0a0a;
+      --card: rgba(14, 18, 24, 0.30);
+      --subcard: rgba(5, 8, 12, 0.46);
+      --subtle: rgba(5, 8, 12, 0.40);
+      --border: rgba(255, 255, 255, 0.12);
+      --text: #f8fafc;
+      --muted: #cbd5e1;
+      --accent: #d8ff6c;
+      --accent-soft: rgba(216, 255, 108, 0.14);
+      --green: #4ade80;
+      --green-soft: rgba(34, 197, 94, 0.16);
+      --red: #f87171;
+      --red-soft: rgba(239, 68, 68, 0.16);
+      --amber: #fbbf24;
+      --amber-soft: rgba(245, 158, 11, 0.16);
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
+      min-height: 100vh;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
-      line-height: 1.5;
-    }
-    header {
-      padding: 16px 24px;
-      border-bottom: 1px solid var(--border);
+      line-height: 1.45;
       display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      background: #ffffff;
+      flex-direction: column;
+      overflow-x: hidden;
     }
-    h1 { margin: 0; font-size: 1.25rem; display: flex; align-items: center; gap: 10px; }
-
-    main {
-      max-width: 1280px;
-      margin: 20px auto;
-      padding: 0 20px;
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
-      gap: 20px;
-    }
-    .card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 18px;
-    }
-    .card h2 { margin: 0 0 12px; font-size: 1.05rem; }
-    .stream-box {
-      width: 100%;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      background: #000;
-      aspect-ratio: 4/3;
-      object-fit: cover;
+    #squares-bg {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 0;
+      pointer-events: none;
       display: block;
     }
-    .banner {
-      margin-top: 12px;
-      padding: 12px;
-      border-radius: 8px;
-      font-weight: 600;
-      text-align: center;
-      border: 1px solid var(--border);
-      background: #f6f8fa;
-    }
-    .banner.granted { border-color: var(--green); color: var(--green); background: rgba(34, 197, 94, 0.12); }
-    .banner.denied { border-color: var(--red); color: var(--red); background: rgba(239, 68, 68, 0.12); }
-    .banner.warn { border-color: var(--amber); color: var(--amber); background: rgba(245, 158, 11, 0.14); }
-    .badge {
-      padding: 4px 10px;
-      border-radius: 999px;
-      font-size: 0.78rem;
-      font-weight: 600;
-      border: 1px solid var(--border);
-      background: #f6f8fa;
-      color: var(--muted);
-    }
-    .badge.ok { border-color: var(--green); color: var(--green); background: rgba(34, 197, 94, 0.10); }
-    .badge.warn { border-color: var(--amber); color: var(--amber); background: rgba(245, 158, 11, 0.12); }
-    .prox-list {
-      margin-top: 8px;
-      font-size: 0.82rem;
-      color: var(--muted);
-      padding: 8px 10px;
-      background: #f6f8fa;
-      border: 1px solid var(--border);
-      border-radius: 6px;
-    }
-
-    label { display: block; font-size: 0.85rem; color: var(--muted); margin: 10px 0 4px; }
-    input, select {
-      width: 100%;
-      padding: 9px 11px;
+    h1 { margin: 0; font-size: 1.2rem; font-weight: 700; letter-spacing: 0.01em; }
+    nav.top-nav { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    a.nav-btn, button {
+      padding: 8px 13px;
       border-radius: 6px;
       border: 1px solid var(--border);
-      background: #ffffff;
-      color: var(--text);
-      font-size: 0.92rem;
-    }
-    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
-    button {
-      padding: 9px 14px;
-      border-radius: 6px;
-      border: 1px solid var(--border);
-      background: var(--accent);
-      color: #fff;
-      font-weight: 600;
-      cursor: pointer;
-      font-size: 0.88rem;
-    }
-    button.secondary { background: #f3f4f6; color: var(--text); }
-    button.green { background: #16a34a; border-color: #16a34a; }
-    button.red { background: #dc2626; border-color: #dc2626; }
-    button:disabled { opacity: 0.5; cursor: not-allowed; }
-    a.nav-btn {
-      display: inline-block;
-      padding: 8px 14px;
-      border-radius: 6px;
-      border: 1px solid var(--border);
-      background: #f3f4f6;
+      background: rgba(255, 255, 255, 0.05);
       color: var(--text);
       text-decoration: none;
       font-weight: 600;
-      font-size: 0.88rem;
+      font-size: 0.86rem;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
     }
-    a.nav-btn:hover { background: #e5e7eb; }
-
-    .hidden { display: none !important; }
-    .msg { font-size: 0.85rem; margin-top: 8px; color: var(--muted); min-height: 20px; }
+    a.nav-btn:hover, button.secondary:hover, button.mini-btn:hover {
+      background: rgba(255, 255, 255, 0.11);
+      border-color: rgba(255, 255, 255, 0.24);
+    }
+    a.nav-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #0a0a0a;
+      box-shadow: 0 0 14px rgba(216, 255, 108, 0.32);
+    }
+    button.secondary { background: rgba(255, 255, 255, 0.06); color: var(--text); }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #0a0a0a;
+      font-weight: 700;
+    }
+    button.mini-btn {
+      padding: 4px 10px;
+      font-size: 0.76rem;
+      border-radius: 6px;
+      background: rgba(216, 255, 108, 0.12);
+      color: #eeffb8;
+      border: 1px solid rgba(216, 255, 108, 0.38);
+    }
+    .modal-field { text-align: left; margin-top: 12px; }
+    .modal-field label { display: block; font-size: 0.84rem; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+    .modal-field input {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: rgba(15, 20, 30, 0.96);
+      color: var(--text);
+      font-size: 0.92rem;
+    }
+    .modal-field input:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+    .modal-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; }
+    .msg { font-size: 0.84rem; margin-top: 10px; min-height: 18px; text-align: left; color: var(--muted); }
     .msg.err { color: var(--red); }
     .msg.ok { color: var(--green); }
 
-    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; margin-top: 10px; }
-    th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); }
-    th { color: var(--muted); font-weight: 600; }
+    main.split-grid {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 1680px;
+      flex: 1;
+      margin: 0 auto;
+      padding: 22px 34px 32px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 32px;
+      align-items: stretch;
+    }
+    @media (max-width: 960px) {
+      main.split-grid {
+        grid-template-columns: 1fr;
+        padding: 18px;
+        gap: 22px;
+      }
+    }
+
+    .panel {
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      min-width: 0;
+    }
+    .panel-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .panel-head h2 { margin: 0; font-size: 1.05rem; }
     .pill {
-      padding: 2px 8px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
       border-radius: 999px;
-      font-size: 0.75rem;
+      font-size: 0.76rem;
+      font-weight: 700;
+      border: 1px solid var(--border);
+      background: var(--subtle);
+      color: var(--muted);
+    }
+    .pill.ok { border-color: var(--green); color: var(--green); background: var(--green-soft); }
+    .pill.warn { border-color: var(--amber); color: var(--amber); background: var(--amber-soft); }
+    .pill.err { border-color: var(--red); color: var(--red); background: var(--red-soft); }
+    .pill.blue { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+
+    .camera-stage {
+      position: relative;
+      flex: 1;
+      min-height: 360px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      background: rgba(4, 6, 10, 0.66);
+      box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.55);
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .stream-box {
+      width: 100%;
+      height: 100%;
+      max-height: 580px;
+      aspect-ratio: 4 / 3;
+      object-fit: contain;
+      display: block;
+    }
+    .camera-overlay-note {
+      position: absolute;
+      left: 12px;
+      bottom: 12px;
+      background: rgba(15, 23, 42, 0.78);
+      color: #f8fafc;
+      padding: 6px 10px;
+      border-radius: 6px;
+      font-size: 0.78rem;
       font-weight: 600;
     }
-    .pill.granted { background: rgba(34, 197, 94, 0.2); color: var(--green); }
-    .pill.denied { background: rgba(239, 68, 68, 0.2); color: var(--red); }
-    .video-wrap { margin-top: 10px; }
-    video { width: 100%; border-radius: 8px; border: 1px solid var(--border); background: #000; }
+
+    .banner {
+      padding: 13px 14px;
+      border-radius: 10px;
+      font-weight: 600;
+      text-align: center;
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      background: rgba(5, 8, 12, 0.50);
+      box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.45);
+      font-size: 0.94rem;
+    }
+    .banner.granted { border-color: var(--green); color: var(--green); background: var(--green-soft); }
+    .banner.denied { border-color: var(--red); color: var(--red); background: var(--red-soft); }
+    .banner.warn { border-color: var(--amber); color: var(--amber); background: var(--amber-soft); }
+
+    .subcard {
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      border-radius: 12px;
+      padding: 14px;
+      background: var(--subcard);
+      box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.42);
+    }
+    .subcard.subtle { background: var(--subtle); }
+    .subcard-title {
+      font-size: 0.82rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin-bottom: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .steps-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    @media (max-width: 560px) {
+      .steps-row { grid-template-columns: 1fr; }
+    }
+    .step-box {
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      border-radius: 10px;
+      padding: 12px;
+      background: rgba(5, 8, 12, 0.46);
+      box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.42);
+      transition: border-color 0.2s, background 0.2s;
+    }
+    .step-box.active-wait { border-color: var(--amber); background: var(--amber-soft); }
+    .step-box.done { border-color: var(--green); background: var(--green-soft); }
+    .step-box.fail { border-color: var(--red); background: var(--red-soft); }
+    .step-label { font-size: 0.76rem; font-weight: 700; color: var(--muted); text-transform: uppercase; }
+    .step-value { font-size: 1.02rem; font-weight: 700; margin-top: 4px; color: var(--text); }
+    .step-meta { font-size: 0.82rem; color: var(--muted); margin-top: 4px; }
+
+    .timer-box {
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      border-radius: 12px;
+      padding: 14px 16px;
+      background: rgba(5, 8, 12, 0.46);
+      box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.42);
+      transition: border-color 0.2s, background 0.2s;
+    }
+    .timer-box.waiting { border-color: var(--amber); background: var(--amber-soft); }
+    .timer-box.granted { border-color: var(--green); background: var(--green-soft); }
+    .timer-box.denied { border-color: var(--red); background: var(--red-soft); }
+    .timer-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .timer-digits {
+      font-size: 2rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
+      min-width: 72px;
+      text-align: right;
+    }
+    .progress-track {
+      margin-top: 10px;
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.10);
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--amber);
+      transition: width 0.15s linear;
+    }
+    .timer-box.granted .progress-fill { background: var(--green); }
+    .timer-box.denied .progress-fill { background: var(--red); }
+
+    .metric-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    @media (max-width: 560px) {
+      .metric-grid { grid-template-columns: 1fr 1fr; }
+    }
+    .metric-item {
+      padding: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 10px;
+      background: rgba(5, 8, 12, 0.50);
+      box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.42);
+    }
+    .metric-k { font-size: 0.74rem; color: var(--muted); font-weight: 600; }
+    .metric-v { font-size: 1rem; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 0.83rem; margin-top: 8px; }
+    th, td { text-align: left; padding: 7px 6px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+
+    /* Center Modal Pop-up — ONLY opened after BOTH Face + Proximity succeed */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 7, 12, 0.72);
+      backdrop-filter: blur(5px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 9999;
+    }
+    .modal-card {
+      width: 100%;
+      max-width: 460px;
+      background: rgba(12, 15, 22, 0.95);
+      border: 2px solid var(--green);
+      border-radius: 14px;
+      padding: 24px;
+      text-align: center;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    }
+    .modal-icon {
+      width: 56px;
+      height: 56px;
+      margin: 0 auto 12px;
+      border-radius: 999px;
+      background: var(--green-soft);
+      color: var(--green);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.7rem;
+      font-weight: 800;
+      border: 2px solid var(--green);
+    }
+    .modal-title { margin: 0; font-size: 1.45rem; color: var(--green); font-weight: 800; }
+    .modal-user { margin: 6px 0 12px; font-size: 1.05rem; font-weight: 600; color: var(--text); }
+    .modal-evidence {
+      background: var(--subtle);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 0.86rem;
+      color: var(--text);
+      margin-bottom: 14px;
+      text-align: left;
+    }
+    .modal-countdown-box {
+      padding: 12px;
+      border-radius: 8px;
+      background: var(--green-soft);
+      border: 1px solid var(--green);
+      color: var(--green);
+      font-weight: 700;
+      font-size: 1.02rem;
+    }
+    .hidden { display: none !important; }
   </style>
+  <link rel="stylesheet" href="/assets/beui-pills.css" />
 </head>
-<body>
+<body class="dark-surface">
+  <canvas id="squares-bg" aria-hidden="true"></canvas>
   <header>
-    <h1>Arduino UNO Q — Face Access Gate</h1>
-    <div class="row" style="margin-top: 0;">
-      <span id="prox-badge" class="badge">BLE Proximity: Loading...</span>
-      <a href="/personnel" class="nav-btn">Authorized Personnel &rarr;</a>
-    </div>
+    <h1>Arduino UNO Q &mdash; Face &amp; Proximity Access Gate</h1>
+    <nav class="top-nav">
+      <a href="/" class="nav-btn active">Live Gate</a>
+      <a href="/logs" class="nav-btn">Access Logs</a>
+      <a href="/personnel" class="nav-btn">Authorized Personnel</a>
+      <a href="/admin" class="nav-btn">Admin &amp; Enroll</a>
+    </nav>
   </header>
 
-  <main>
-    <!-- Live Gate & Browser Verification -->
-    <section class="card">
-      <div class="row" style="justify-content: space-between; margin-top: 0; margin-bottom: 10px;">
-        <h2 style="margin: 0">1. Live Gate Monitor &amp; Face Check</h2>
-        <div class="row" style="margin-top: 0; gap: 6px;">
-          <button type="button" class="green" id="btn-usb-start" onclick="controlUsbCamera('start')" style="padding: 5px 10px; font-size: 0.78rem;" disabled>Start USB Cam</button>
-          <button type="button" class="red" id="btn-usb-stop" onclick="controlUsbCamera('stop')" style="padding: 5px 10px; font-size: 0.78rem;" disabled>Stop USB Cam</button>
-          <button type="button" class="secondary" id="btn-stream-mode" onclick="toggleStreamMode()" style="padding: 5px 10px; font-size: 0.78rem;">Mode: Low-Lag Wi-Fi</button>
+  <main class="split-grid">
+    <!-- FIRST HALF (50%): Live Camera Feed -->
+    <section class="panel" aria-label="Live Camera Feed">
+      <div class="panel-head">
+        <h2>Live Camera Feed (Face Detection)</h2>
+        <div style="display: flex; gap: 8px; align-items: center;">
+          <span id="cam-status-pill" class="pill">USB Cam: Loading...</span>
+          <button type="button" class="secondary" id="btn-stream-mode" onclick="toggleStreamMode()">Mode: Low-Lag Wi-Fi</button>
         </div>
       </div>
-      <img id="usb-stream" class="stream-box" alt="UNO Q USB Camera Feed" />
-      <div id="usb-cam-msg" class="msg">Unlock Admin Panel to start or stop the UNO Q USB camera.</div>
-      <div id="gate-banner" class="banner">Standby — Waiting for face verification</div>
-      <div id="prox-live" class="prox-list">BLE Proximity: Loading status...</div>
 
-      <div class="video-wrap">
-        <label>Test via Browser Camera or Photo Upload (Runs on UNO Q YuNet + SFace):</label>
-        <video id="local-video" class="hidden" autoplay playsinline muted></video>
-        <canvas id="capture-canvas" class="hidden"></canvas>
-        <div class="row">
-          <button type="button" class="secondary" onclick="toggleBrowserCam()">Start Browser Cam</button>
-          <button type="button" class="green" id="btn-verify-cam" onclick="verifyFromBrowserCam()" disabled>Check Live Face Now</button>
-          <input type="file" id="verify-file" accept="image/*" style="max-width: 210px" />
-          <button type="button" onclick="verifyFromFile()">Check Uploaded Photo</button>
-        </div>
-        <div id="verify-msg" class="msg"></div>
+      <div class="camera-stage">
+        <img id="usb-stream" class="stream-box" alt="UNO Q USB Camera Feed" />
+        <div id="cam-overlay-note" class="camera-overlay-note">Stand in front of camera for Step 1 Face Verification</div>
       </div>
+
+      <div id="gate-banner" class="banner">Standby (Blinking Blue) &mdash; Ready for face verification</div>
     </section>
 
-    <!-- Admin Authorization & Enrollment -->
-    <section class="card">
-      <h2>2. Admin Authorization &amp; Face Database</h2>
-
-      <div id="admin-login-box">
-        <p style="color: var(--muted); font-size: 0.88rem; margin-top: 0">
-          Authorized admin login required to enroll, disable, or delete user faces. (Default PIN: <code>1234</code>)
-        </p>
-        <label for="admin-pin">Admin PIN</label>
-        <input type="password" id="admin-pin" placeholder="Enter Admin PIN" />
-        <div class="row">
-          <button type="button" onclick="adminLogin()">Unlock Admin Panel</button>
+    <!-- SECOND HALF (50%): Face & Proximity Verification Details -->
+    <section class="panel" aria-label="Face and Proximity Verification Details">
+      <div class="panel-head">
+        <h2>Face &amp; Proximity Verification</h2>
+        <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+          <span id="prox-badge" class="pill">BLE Scanner: Loading...</span>
+          <button type="button" id="btn-edit-thresholds" class="mini-btn" onclick="openThresholdModal()">Edit Thresholds</button>
         </div>
-        <div id="login-msg" class="msg"></div>
       </div>
 
-      <div id="admin-panel" class="hidden">
-        <div class="row" style="justify-content: space-between; margin-top: 0">
-          <span class="badge ok">Admin Unlocked</span>
-          <button type="button" class="secondary" onclick="adminLogout()">Lock Admin</button>
+      <!-- 2-Step Gate Flow Status -->
+      <div class="steps-row">
+        <div id="step1-box" class="step-box">
+          <div class="step-label">Step 1 &bull; Face Check</div>
+          <div id="step1-value" class="step-value">Waiting for Face</div>
+          <div id="step1-meta" class="step-meta">Threshold &amp; face distance will appear here</div>
         </div>
-
-        <label for="enroll-name">Full Name</label>
-        <input type="text" id="enroll-name" placeholder="e.g. Rahul Sharma" />
-
-        <div class="row" style="margin-top: 4px">
-          <div style="flex: 1">
-            <label for="enroll-role">Role</label>
-            <input type="text" id="enroll-role" value="Resident" />
-          </div>
-          <div style="flex: 1">
-            <label for="enroll-ble">BLE MAC (Optional, Phase 2)</label>
-            <input type="text" id="enroll-ble" placeholder="AA:BB:CC:DD:EE:FF" />
-          </div>
+        <div id="step2-box" class="step-box">
+          <div class="step-label">Step 2 &bull; Mobile Token + BLE RSSI</div>
+          <div id="step2-value" class="step-value">Locked Until Face Passes</div>
+          <div id="step2-meta" class="step-meta">Open registered phone app &amp; tap Verify within 30s</div>
         </div>
-
-        <label>Enroll Face Photo (Upload, Browser Cam, or Live UNO Q USB Cam)</label>
-        <input type="file" id="enroll-file" accept="image/*" />
-        <div class="row">
-          <button type="button" onclick="enrollFromFile()">Enroll Uploaded Photo</button>
-          <button type="button" class="green" id="btn-enroll-cam" onclick="enrollFromBrowserCam()" disabled>Enroll from Browser Cam</button>
-          <button type="button" class="green" id="btn-enroll-usb-cam" onclick="enrollFromUsbCam()" disabled>Capture &amp; Enroll from USB Cam</button>
-        </div>
-        <div id="enroll-msg" class="msg"></div>
-
-        <div class="banner" style="margin-top: 16px; text-align: left; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
-          <span style="font-weight: 500; font-size: 0.88rem;">View photos, roles, and manage stored personnel on the directory page.</span>
-          <a href="/personnel" class="nav-btn">Open Authorized Personnel &rarr;</a>
-        </div>
-
-        <h3 style="margin: 18px 0 6px; font-size: 0.95rem;">Hardware Controls &amp; Threshold</h3>
-        <div class="row">
-          <button type="button" class="green" onclick="manualDoor('unlock')">Unlock Door</button>
-          <button type="button" class="red" onclick="manualDoor('lock')">Lock Now</button>
-        </div>
-        <div class="row">
-          <div style="flex: 1">
-            <label for="cfg-threshold">Similarity Threshold (0.20 - 0.85)</label>
-            <input type="number" step="0.01" min="0.20" max="0.85" id="cfg-threshold" />
-          </div>
-          <div style="flex: 1">
-            <label for="cfg-duration">Unlock Duration (ms)</label>
-            <input type="number" step="500" min="1000" max="15000" id="cfg-duration" />
-          </div>
-        </div>
-
-        <h3 style="margin: 16px 0 6px; font-size: 0.95rem;">Phase 2: Proximity &amp; Distance Gate</h3>
-        <div class="row" style="margin-top: 6px;">
-          <label style="display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text); cursor: pointer;">
-            <input type="checkbox" id="cfg-ble-required" style="width: auto;" />
-            Require Authorized Phone BLE Proximity (2FA)
-          </label>
-        </div>
-        <div class="row" style="margin-top: 6px;">
-          <label style="display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text); cursor: pointer;">
-            <input type="checkbox" id="cfg-ble-strict-dynamic" style="width: auto;" />
-            Strict Dynamic HMAC Mode (reject static token / MAC — for Mobile App)
-          </label>
-        </div>
-        <div class="row">
-          <div style="flex: 1">
-            <label for="cfg-max-prox">Max Phone Distance (m)</label>
-            <input type="number" step="0.1" min="0.3" max="15.0" id="cfg-max-prox" />
-          </div>
-          <div style="flex: 1">
-            <label for="cfg-prox-ttl">BLE Signal Timeout (sec)</label>
-            <input type="number" step="0.5" min="1.5" max="60.0" id="cfg-prox-ttl" />
-          </div>
-          <div style="flex: 1">
-            <label for="cfg-path-loss">Path-Loss Exponent (n)</label>
-            <input type="number" step="0.1" min="1.5" max="4.5" id="cfg-path-loss" />
-          </div>
-        </div>
-        <div class="row" style="margin-top: 8px;">
-          <label style="display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text); cursor: pointer;">
-            <input type="checkbox" id="cfg-face-dist-required" style="width: auto;" />
-            Require Camera Face Closeness (YuNet Eye Geometry)
-          </label>
-        </div>
-        <div class="row">
-          <div style="flex: 1">
-            <label for="cfg-max-face-dist">Max Camera Face Distance (m)</label>
-            <input type="number" step="0.1" min="0.4" max="8.0" id="cfg-max-face-dist" />
-          </div>
-          <div style="flex: 1">
-            <label for="cfg-focal-px">Camera Focal px (0 = auto)</label>
-            <input type="number" step="10" min="0" max="4000" id="cfg-focal-px" />
-          </div>
-        </div>
-        <div class="row">
-          <button type="button" class="secondary" onclick="saveSettings()">Save Settings</button>
-        </div>
-        <div id="settings-msg" class="msg"></div>
       </div>
-    </section>
 
-    <!-- Access Logs -->
-    <section class="card" style="grid-column: 1 / -1;">
-      <div class="row" style="justify-content: space-between; margin-top: 0">
-        <h2 style="margin: 0">3. Recent Building Access Logs</h2>
-        <button type="button" class="secondary" onclick="loadLogs()">Refresh</button>
+      <!-- 30s Mobile Proximity Countdown Display -->
+      <div id="timer-panel" class="timer-box">
+        <div class="timer-top">
+          <div>
+            <div id="timer-headline" style="font-weight: 700; font-size: 0.98rem;">Standby &mdash; 30s Proximity Timer Idle</div>
+            <div id="timer-subtext" style="font-size: 0.84rem; color: var(--muted); margin-top: 3px;">
+              Door opens only after face verification AND mobile phone token + BLE RSSI verification succeed.
+            </div>
+          </div>
+          <div id="timer-seconds" class="timer-digits">30s</div>
+        </div>
+        <div class="progress-track">
+          <div id="timer-bar-fill" class="progress-fill"></div>
+        </div>
       </div>
-      <table>
-        <thead>
-          <tr>
-            <th>Time (UTC)</th>
-            <th>Detected User</th>
-            <th>Decision</th>
-            <th>Confidence</th>
-            <th>Source</th>
-            <th>Detail</th>
-          </tr>
-        </thead>
-        <tbody id="logs-tbody"></tbody>
-      </table>
+
+      <!-- RSSI & Proximity Telemetry -->
+      <div class="subcard">
+        <div class="subcard-title">
+          <span>BLE RSSI Proximity Measurement</span>
+          <span id="prox-rule-label" style="font-weight: 600; text-transform: none;">Max -- m &bull; Path loss n=--</span>
+        </div>
+        <div class="metric-grid">
+          <div class="metric-item">
+            <div class="metric-k">Gate State</div>
+            <div id="m-gate-state" class="metric-v">LOCKED</div>
+          </div>
+          <div class="metric-item">
+            <div class="metric-k">Measured BLE RSSI</div>
+            <div id="m-ble-rssi" class="metric-v">-- dBm</div>
+          </div>
+          <div class="metric-item">
+            <div class="metric-k">Phone Distance</div>
+            <div id="m-ble-dist" class="metric-v">-- m</div>
+          </div>
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th>Authorized Phone</th>
+              <th>RSSI (dBm)</th>
+              <th>Est. Distance</th>
+              <th>Auth Method</th>
+              <th>Range Status</th>
+            </tr>
+          </thead>
+          <tbody id="ble-devices-tbody">
+            <tr>
+              <td colspan="5" style="color: var(--muted);">No authorized phone BLE broadcasts seen yet.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- System Hardware Summary -->
+      <div class="subcard subtle" style="margin-top: auto;">
+        <div class="subcard-title" style="margin-bottom: 6px;">
+          <span>Hardware &amp; Door Lock Telemetry</span>
+          <a href="/logs" style="color: var(--accent); text-decoration: none; text-transform: none;">View Access Logs &rarr;</a>
+        </div>
+        <div id="hw-summary" style="font-size: 0.85rem; color: var(--muted);">
+          Connecting to Arduino UNO Q telemetry...
+        </div>
+      </div>
     </section>
   </main>
 
+  <!-- Threshold Quick-Edit Modal -->
+  <div id="threshold-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="thr-modal-title">
+    <div class="modal-card" style="border-color: var(--border); text-align: left; max-width: 400px;">
+      <h2 id="thr-modal-title" style="margin: 0 0 6px; font-size: 1.12rem;">Edit Verification Thresholds</h2>
+      <div style="font-size: 0.84rem; color: var(--muted);">
+        Adjust minimum face match percentage and maximum BLE proximity distance.
+      </div>
+      <div class="modal-field">
+        <label for="thr-face-pct">Face Detection Match Percentage (20% &ndash; 85%)</label>
+        <input type="number" id="thr-face-pct" min="20" max="85" step="1" />
+      </div>
+      <div class="modal-field">
+        <label for="thr-prox-m">Max Proximity Distance in meters (0.3 &ndash; 15.0 m)</label>
+        <input type="number" id="thr-prox-m" min="0.3" max="15.0" step="0.1" />
+      </div>
+      <div id="thr-pin-wrap" class="modal-field">
+        <label for="thr-pin">Admin PIN (required to save)</label>
+        <input type="password" id="thr-pin" placeholder="Enter Admin PIN" onkeydown="if(event.key==='Enter') saveThresholds()" />
+      </div>
+      <div id="thr-msg" class="msg"></div>
+      <div class="modal-actions">
+        <button type="button" class="secondary" onclick="closeThresholdModal()">Cancel</button>
+        <button type="button" class="primary" onclick="saveThresholds()">Save Thresholds</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Center Pop-up: Shown ONLY when BOTH Face Verification AND Mobile Proximity Verification succeed -->
+  <div id="door-opened-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-door-title">
+    <div class="modal-card">
+      <div class="modal-icon">&#10003;</div>
+      <h2 id="modal-door-title" class="modal-title">DOOR OPENED</h2>
+      <div id="modal-user" class="modal-user">Welcome!</div>
+      <div id="modal-evidence" class="modal-evidence">
+        Face Verified &bull; Mobile Proximity Verified
+      </div>
+      <div id="modal-countdown" class="modal-countdown-box">
+        Door closing in 5s...
+      </div>
+      <div style="margin-top: 14px;">
+        <button type="button" class="secondary" onclick="dismissDoorModal()">Dismiss</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/assets/squares-terminal.js"></script>
+  <script src="/assets/beui-pills.js"></script>
   <script>
-    let adminToken = sessionStorage.getItem("gate_admin_token") || "";
-    let localStream = null;
-
-    function setMsg(id, text, type = "") {
-      const el = document.getElementById(id);
-      el.textContent = text;
-      el.className = "msg" + (type ? " " + type : "");
-    }
-
-    async function apiFetch(path, options = {}) {
-      const headers = Object.assign({ "Content-Type": "application/json" }, options.headers || {});
-      if (adminToken) headers["X-Admin-Token"] = adminToken;
-      const res = await fetch(path, Object.assign({}, options, { headers }));
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        if (res.status === 401 && adminToken) adminLogout();
-        throw new Error(data.detail || `HTTP ${res.status}`);
-      }
-      return data;
-    }
-
-    function fileToBase64(file) {
-      return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result);
-        reader.onerror = () => reject(new Error("Failed to read file."));
-        reader.readAsDataURL(file);
-      });
-    }
-
-    async function toggleBrowserCam() {
-      const video = document.getElementById("local-video");
-      if (localStream) {
-        localStream.getTracks().forEach(t => t.stop());
-        localStream = null;
-        video.classList.add("hidden");
-        document.getElementById("btn-verify-cam").disabled = true;
-        document.getElementById("btn-enroll-cam").disabled = true;
-        return;
-      }
-      try {
-        localStream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
-        video.srcObject = localStream;
-        video.classList.remove("hidden");
-        document.getElementById("btn-verify-cam").disabled = false;
-        document.getElementById("btn-enroll-cam").disabled = false;
-      } catch (err) {
-        setMsg("verify-msg", "Camera unavailable: " + err.message, "err");
-      }
-    }
-
-    function captureBrowserFrame() {
-      const video = document.getElementById("local-video");
-      const canvas = document.getElementById("capture-canvas");
-      canvas.width = video.videoWidth || 640;
-      canvas.height = video.videoHeight || 480;
-      canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
-      return canvas.toDataURL("image/jpeg", 0.9);
-    }
-
-    let doorCountdownTimer = null;
-
-    function stopDoorCountdown() {
-      if (doorCountdownTimer) {
-        clearInterval(doorCountdownTimer);
-        doorCountdownTimer = null;
-      }
-    }
-
-    function startDoorCountdown(name, confidence, detail = "", countdown = null) {
-      stopDoorCountdown();
-      const banner = document.getElementById("gate-banner");
-      const extra = detail ? ` — ${detail}` : "";
-      const introMs = countdown && Number(countdown.intro_remaining_ms) >= 0
-        ? Number(countdown.intro_remaining_ms)
-        : 3200;
-      const cdSec = countdown && Number(countdown.countdown_remaining_sec) > 0
-        ? Number(countdown.countdown_remaining_sec)
-        : 5;
-      const introEndAt = Date.now() + introMs;
-      const closeAt = introEndAt + cdSec * 1000;
-
-      const renderTick = () => {
-        const now = Date.now();
-        if (now < introEndAt) {
-          banner.className = "banner granted";
-          banner.textContent = `ACCESS GRANTED — Welcome, ${name} (score ${Number(confidence).toFixed(2)})${extra} • Playing animation...`;
-          return;
-        }
-        const remMs = closeAt - now;
-        if (remMs > 0) {
-          const sec = Math.min(5, Math.max(1, Math.ceil(remMs / 1000)));
-          banner.className = "banner granted";
-          banner.textContent = `ACCESS GRANTED (${name}) — Door returning to CLOSED mode in ${sec}s...`;
-          return;
-        }
-        stopDoorCountdown();
-        banner.className = "banner";
-        banner.textContent = "Door closed — Standby (Waiting for face verification)";
-      };
-
-      renderTick();
-      doorCountdownTimer = setInterval(renderTick, 250);
-    }
-
-    function showGateBanner(decision, name, confidence, detail = "", countdown = null) {
-      const banner = document.getElementById("gate-banner");
-      const extra = detail ? ` — ${detail}` : "";
-      if (decision === "GRANTED") {
-        startDoorCountdown(name, confidence, detail, countdown);
-      } else if (decision === "WAIT_PROXIMITY" || decision === "WAIT_DISTANCE") {
-        stopDoorCountdown();
-        banner.className = "banner warn";
-        banner.textContent = `FACE MATCHED (${name}) — ${detail || "Waiting for authorized phone proximity..."}`;
-      } else if (decision === "DENIED") {
-        stopDoorCountdown();
-        banner.className = "banner denied";
-        banner.textContent = `ACCESS DENIED — ${name || "Unrecognized"} (score ${Number(confidence).toFixed(2)})${extra}`;
-      } else {
-        stopDoorCountdown();
-        banner.className = "banner";
-        banner.textContent = "Standby — Waiting for face verification";
-      }
-    }
-
-    async function runVerification(imageBase64) {
-      setMsg("verify-msg", "Running YuNet + SFace on Arduino UNO Q...");
-      try {
-        const res = await apiFetch("/api/verify-image", {
-          method: "POST",
-          body: JSON.stringify({ image_base64: imageBase64 }),
-        });
-        showGateBanner(res.decision, res.name, res.confidence, res.detail || "", res.countdown || null);
-        const detailTxt = res.detail ? ` | ${res.detail}` : "";
-        setMsg(
-          "verify-msg",
-          res.faces_detected === 0
-            ? "No face detected in frame."
-            : `${res.decision}: ${res.name} (score ${res.confidence}, threshold ${res.threshold})${detailTxt}`,
-          res.decision === "GRANTED" ? "ok" : "err"
-        );
-        loadLogs();
-        loadHealth();
-      } catch (err) {
-        setMsg("verify-msg", err.message, "err");
-      }
-    }
-
-    async function verifyFromBrowserCam() {
-      if (!localStream) return;
-      await runVerification(captureBrowserFrame());
-    }
-
-    async function verifyFromFile() {
-      const input = document.getElementById("verify-file");
-      if (!input.files.length) return setMsg("verify-msg", "Choose an image first.", "err");
-      const b64 = await fileToBase64(input.files[0]);
-      await runVerification(b64);
-    }
-
-    async function adminLogin() {
-      const pin = document.getElementById("admin-pin").value;
-      try {
-        const res = await apiFetch("/api/auth/login", {
-          method: "POST",
-          body: JSON.stringify({ pin }),
-        });
-        adminToken = res.token;
-        sessionStorage.setItem("gate_admin_token", adminToken);
-        document.getElementById("admin-pin").value = "";
-        setMsg("login-msg", "");
-        renderAdminState();
-      } catch (err) {
-        setMsg("login-msg", err.message, "err");
-      }
-    }
-
-    function adminLogout() {
-      adminToken = "";
-      sessionStorage.removeItem("gate_admin_token");
-      renderAdminState();
-    }
-
-    function renderAdminState() {
-      const loggedIn = Boolean(adminToken);
-      document.getElementById("admin-login-box").classList.toggle("hidden", loggedIn);
-      document.getElementById("admin-panel").classList.toggle("hidden", !loggedIn);
-      setMsg(
-        "usb-cam-msg",
-        loggedIn ? "" : "Unlock Admin Panel to start or stop the UNO Q USB camera."
-      );
-      loadHealth();
-    }
-
-    async function postEnrollment(endpoint, payload, busyMsg) {
-      const name = document.getElementById("enroll-name").value.trim();
-      const role = document.getElementById("enroll-role").value.trim();
-      const ble_mac = document.getElementById("enroll-ble").value.trim();
-      if (!name) return setMsg("enroll-msg", "Enter user's full name.", "err");
-
-      setMsg("enroll-msg", busyMsg);
-      try {
-        const res = await apiFetch(endpoint, {
-          method: "POST",
-          body: JSON.stringify(Object.assign({ name, role, ble_mac: ble_mac || null }, payload)),
-        });
-        const detScore = res.detection && res.detection.det_score ? `, face ${res.detection.det_score}` : "";
-        setMsg(
-          "enroll-msg",
-          `Enrolled ${res.user.name} (${res.user.sample_count} sample(s)${detScore}).`,
-          "ok"
-        );
-        loadHealth();
-      } catch (err) {
-        setMsg("enroll-msg", err.message, "err");
-      }
-    }
-
-    async function submitEnrollment(imageBase64) {
-      await postEnrollment(
-        "/api/enroll",
-        { image_base64: imageBase64 },
-        "Extracting 128-D SFace embedding on UNO Q..."
-      );
-    }
-
-    async function enrollFromFile() {
-      const input = document.getElementById("enroll-file");
-      if (!input.files.length) return setMsg("enroll-msg", "Choose a face photo first.", "err");
-      const b64 = await fileToBase64(input.files[0]);
-      await submitEnrollment(b64);
-    }
-
-    async function enrollFromBrowserCam() {
-      if (!localStream) return;
-      await submitEnrollment(captureBrowserFrame());
-    }
-
-    async function enrollFromUsbCam() {
-      await postEnrollment(
-        "/api/enroll/usb-camera",
-        {},
-        "Capturing face directly from UNO Q USB webcam..."
-      );
-    }
-
-    async function controlUsbCamera(action) {
-      setMsg("usb-cam-msg", action === "start" ? "Starting USB camera..." : "Stopping USB camera...");
-      try {
-        const res = await apiFetch(`/api/camera/${action}`, { method: "POST", body: "{}" });
-        setMsg(
-          "usb-cam-msg",
-          res.camera.camera_enabled ? "USB camera monitoring enabled." : "USB camera stopped.",
-          "ok"
-        );
-        await loadHealth();
-      } catch (err) {
-        setMsg("usb-cam-msg", err.message, "err");
-      }
-    }
-
-    async function manualDoor(action) {
-      try {
-        const res = await apiFetch(`/api/door/${action}`, { method: "POST", body: "{}" });
-        if (action === "unlock") {
-          showGateBanner("GRANTED", "Admin", 1.0, "Manual override", res.countdown || null);
-        } else {
-          showGateBanner("LOCKED", "", 0.0);
-        }
-        loadLogs();
-        loadHealth();
-      } catch (err) {
-        setMsg("settings-msg", err.message, "err");
-      }
-    }
-
-    async function saveSettings() {
-      try {
-        const res = await apiFetch("/api/settings", {
-          method: "POST",
-          body: JSON.stringify({
-            similarity_threshold: Number(document.getElementById("cfg-threshold").value),
-            unlock_duration_ms: Number(document.getElementById("cfg-duration").value),
-            ble_required: document.getElementById("cfg-ble-required").checked,
-            ble_strict_dynamic: document.getElementById("cfg-ble-strict-dynamic").checked,
-            max_proximity_m: Number(document.getElementById("cfg-max-prox").value),
-            proximity_ttl_sec: Number(document.getElementById("cfg-prox-ttl").value),
-            path_loss_n: Number(document.getElementById("cfg-path-loss").value),
-            face_distance_required: document.getElementById("cfg-face-dist-required").checked,
-            max_face_distance_m: Number(document.getElementById("cfg-max-face-dist").value),
-            camera_focal_px: Number(document.getElementById("cfg-focal-px").value),
-          }),
-        });
-        const s = res.settings;
-        setMsg(
-          "settings-msg",
-          `Saved: face>=${s.similarity_threshold}, BLE 2FA=${s.ble_required ? "ON" : "OFF"} (<=${s.max_proximity_m}m), FaceDist=${s.face_distance_required ? "ON" : "OFF"}`,
-          "ok"
-        );
-        loadHealth();
-      } catch (err) {
-        setMsg("settings-msg", err.message, "err");
-      }
-    }
-
-    async function loadLogs() {
-      try {
-        const res = await apiFetch("/api/logs?limit=20");
-        const tbody = document.getElementById("logs-tbody");
-        tbody.innerHTML = "";
-        for (const row of res.logs) {
-          const cls = row.decision === "GRANTED" ? "granted" : "denied";
-          const tr = document.createElement("tr");
-          tr.innerHTML = `
-            <td>${escapeHtml(row.created_at)}</td>
-            <td>${escapeHtml(row.detected_name)}</td>
-            <td><span class="pill ${cls}">${escapeHtml(row.decision)}</span></td>
-            <td>${Number(row.confidence).toFixed(3)}</td>
-            <td>${escapeHtml(row.source)}</td>
-            <td>${escapeHtml(row.detail || "")}</td>
-          `;
-          tbody.appendChild(tr);
-        }
-      } catch (err) {
-        console.error(err);
-      }
-    }
-
-    let lastSeenDetectionTs = null;
-    let streamMode = "snapshot"; // "snapshot" avoids TCP buffer lag over Wi-Fi; "mjpeg" uses /api/stream
+    const bgController = window.SquaresTerminalBg
+      ? window.SquaresTerminalBg.init("squares-bg", { accentColor: "#d8ff6c" })
+      : null;
+    let streamMode = "snapshot";
     let snapshotTimer = null;
     let currentFrameUrl = null;
     let snapshotAbort = null;
+    let modalDismissedUntilZero = false;
+    let lastHealthSnapshot = null;
+
+    function escapeHtml(str) {
+      return String(str ?? "").replace(/[&<>"']/g, s => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[s]));
+    }
 
     function stopStreamLoop() {
       if (snapshotTimer) {
@@ -687,10 +581,10 @@
         clearTimeout(timeoutId);
         if (res.ok && streamMode === "snapshot") {
           const blob = await res.blob();
-          const nextUrl = URL.createObjectURL(blob);
-          img.src = nextUrl;
+          const url = URL.createObjectURL(blob);
+          img.src = url;
           if (currentFrameUrl) URL.revokeObjectURL(currentFrameUrl);
-          currentFrameUrl = nextUrl;
+          currentFrameUrl = url;
         }
       } catch (_) {
         clearTimeout(timeoutId);
@@ -722,97 +616,391 @@
       applyStreamMode();
     }
 
+    function dismissDoorModal() {
+      modalDismissedUntilZero = true;
+      document.getElementById("door-opened-modal").classList.add("hidden");
+    }
+
+    function renderDoorModal(doorCountdown, lastDetection, bleProximity) {
+      const modal = document.getElementById("door-opened-modal");
+      const isActive = Boolean(doorCountdown && doorCountdown.active);
+      if (!isActive) {
+        modalDismissedUntilZero = false;
+        modal.classList.add("hidden");
+        return;
+      }
+      if (modalDismissedUntilZero) return;
+
+      modal.classList.remove("hidden");
+      const name = doorCountdown.name || (lastDetection && lastDetection.name) || "Authorized Personnel";
+      document.getElementById("modal-user").textContent = `Welcome, ${name}`;
+
+      const evidenceParts = ["Face Identity: Verified"];
+      if (lastDetection && lastDetection.confidence) {
+        evidenceParts.push(`Similarity Score: ${Number(lastDetection.confidence).toFixed(3)}`);
+      }
+      const activeDevs = (bleProximity && bleProximity.authorized_devices || []).filter(d => d.fresh);
+      if (activeDevs.length > 0) {
+        const d0 = activeDevs[0];
+        evidenceParts.push(`Phone BLE RSSI: ${d0.smooth_rssi} dBm (${d0.distance_m} m, ${d0.auth_method})`);
+      }
+      if (lastDetection && lastDetection.detail) {
+        evidenceParts.push(`Detail: ${lastDetection.detail}`);
+      }
+      document.getElementById("modal-evidence").innerHTML = evidenceParts.map(p => `<div>${escapeHtml(p)}</div>`).join("");
+
+      const cdBox = document.getElementById("modal-countdown");
+      if (doorCountdown.phase === "ANIMATING") {
+        const sec = Math.max(1, Number(doorCountdown.countdown_remaining_sec || 5));
+        cdBox.textContent = `Welcome LED animation playing... Closing countdown: ${sec}s`;
+      } else if (doorCountdown.phase === "COUNTDOWN") {
+        const sec = Math.max(1, Number(doorCountdown.countdown_remaining_sec || 1));
+        cdBox.textContent = `Door returning to CLOSED mode in ${sec}s...`;
+      } else {
+        cdBox.textContent = "Closing door lock...";
+      }
+    }
+
+    function renderVerificationState(h) {
+      const cam = h.camera || {};
+      const settings = h.settings || {};
+      const bp = h.ble_proximity || {};
+      const pending = h.pending_verification || {};
+      const doorCd = h.door_countdown || {};
+      const denyCd = h.deny_countdown || {};
+      const lastDet = cam.last_detection || null;
+
+      // Camera pill
+      const camPill = document.getElementById("cam-status-pill");
+      if (!cam.camera_enabled) {
+        camPill.className = "pill warn";
+        camPill.textContent = "USB Cam: Paused";
+      } else if (cam.camera_connected) {
+        camPill.className = "pill ok";
+        camPill.textContent = "USB Cam: Live";
+      } else {
+        camPill.className = "pill warn";
+        camPill.textContent = "USB Cam: Waiting for device";
+      }
+
+      // BLE scanner pill
+      const proxBadge = document.getElementById("prox-badge");
+      if (!settings.ble_required) {
+        proxBadge.className = "pill";
+        proxBadge.textContent = "BLE 2FA: Disabled in Admin";
+      } else if (bp.scanner_online) {
+        proxBadge.className = "pill ok";
+        proxBadge.textContent = `BLE Scanner: Online (${bp.scanner_adapter || "hci0"})`;
+      } else {
+        proxBadge.className = "pill warn";
+        proxBadge.textContent = "BLE Scanner: Waiting for hci0";
+      }
+
+      document.getElementById("prox-rule-label").textContent =
+        `Max ${Number(settings.max_proximity_m || 1.5).toFixed(2)} m | n=${Number(settings.path_loss_n || 2.5).toFixed(2)}`;
+
+      // Step 1, Step 2, Timer Panel, and Banner
+      const step1 = document.getElementById("step1-box");
+      const step2 = document.getElementById("step2-box");
+      const step1Val = document.getElementById("step1-value");
+      const step1Meta = document.getElementById("step1-meta");
+      const step2Val = document.getElementById("step2-value");
+      const step2Meta = document.getElementById("step2-meta");
+
+      const timerPanel = document.getElementById("timer-panel");
+      const timerHead = document.getElementById("timer-headline");
+      const timerSub = document.getElementById("timer-subtext");
+      const timerDigits = document.getElementById("timer-seconds");
+      const timerFill = document.getElementById("timer-bar-fill");
+
+      const banner = document.getElementById("gate-banner");
+      const overlayNote = document.getElementById("cam-overlay-note");
+      const gateStateEl = document.getElementById("m-gate-state");
+
+      const windowSec = Number(settings.proximity_window_sec || 30);
+
+      if (doorCd.active) {
+        if (bgController) bgController.setAccent("#4ade80");
+        const remSec = doorCd.phase === "ANIMATING"
+          ? `${Number(doorCd.countdown_remaining_sec || 5)}s`
+          : `${Math.max(0, Number(doorCd.countdown_remaining_sec || 0))}s`;
+        const who = doorCd.name || "Authorized User";
+
+        step1.className = "step-box done";
+        step1Val.textContent = `Verified: ${who}`;
+        step1Meta.textContent = lastDet && lastDet.confidence
+          ? `Match score ${Number(lastDet.confidence).toFixed(3)}`
+          : "Face identity confirmed";
+
+        step2.className = "step-box done";
+        step2Val.textContent = "Proximity Verified";
+        step2Meta.textContent = "Authorized phone token & BLE RSSI confirmed in range";
+
+        timerPanel.className = "timer-box granted";
+        timerHead.textContent = `DOOR OPENED for ${who}`;
+        timerSub.textContent = "Both face & proximity verified. Door closes automatically after countdown.";
+        timerDigits.textContent = remSec;
+        const totalMs = Math.max(1, Number(doorCd.total_ms || 5000));
+        timerFill.style.width = `${Math.max(0, Math.min(100, (Number(doorCd.remaining_ms || 0) / totalMs) * 100))}%`;
+
+        banner.className = "banner granted";
+        banner.textContent = `DOOR OPENED (${who}) — Closing in ${remSec}`;
+        overlayNote.textContent = `Access Granted: ${who}`;
+        gateStateEl.textContent = "UNLOCKED";
+      } else if (denyCd.active) {
+        if (bgController) bgController.setAccent("#f87171");
+        const who = denyCd.name || "Unrecognized";
+        const cdRem = Number(denyCd.countdown_remaining_sec || 0);
+
+        step1.className = "step-box fail";
+        step1Val.textContent = `Denied: ${who}`;
+        step1Meta.textContent = lastDet && lastDet.detail ? lastDet.detail : "Access denied";
+
+        step2.className = "step-box fail";
+        step2Val.textContent = "Verification Failed";
+        step2Meta.textContent = "Timed out or unauthorized attempt";
+
+        timerPanel.className = "timer-box denied";
+        timerHead.textContent = `ACCESS DENIED (${who})`;
+        timerSub.textContent = `Red alert active — ready for next scan in ${cdRem}s.`;
+        timerDigits.textContent = `${cdRem}s`;
+        const totalMs = Math.max(1, Number(denyCd.total_ms || 10000));
+        timerFill.style.width = `${Math.max(0, Math.min(100, (Number(denyCd.remaining_ms || 0) / totalMs) * 100))}%`;
+
+        banner.className = "banner denied";
+        banner.textContent = `ACCESS DENIED — ${who} (Next scan in ${cdRem}s)`;
+        overlayNote.textContent = `Denied — wait ${cdRem}s`;
+        gateStateEl.textContent = "DENIED";
+      } else if (pending.active) {
+        if (bgController) bgController.setAccent("#fbbf24");
+        const rem = Math.max(0, Number(pending.remaining_sec || 0));
+        const ceilRem = Math.ceil(rem);
+        const total = Math.max(1, Number(pending.total_sec || windowSec));
+        const pct = Math.max(0, Math.min(100, (rem / total) * 100));
+
+        step1.className = "step-box done";
+        step1Val.textContent = `Verified: ${pending.name}`;
+        step1Meta.textContent = `${pending.role || "Resident"} | Score ${Number(pending.confidence || 0).toFixed(3)}` +
+          (pending.face_distance_m != null ? ` | Face ${Number(pending.face_distance_m).toFixed(2)} m` : "");
+
+        step2.className = "step-box active-wait";
+        step2Val.textContent = pending.phone_tap_received ? "Token Received — Checking RSSI" : "Waiting for Phone Button";
+        step2Meta.textContent = pending.detail || `Open registered phone app & tap Verify (${ceilRem}s left)`;
+
+        timerPanel.className = "timer-box waiting";
+        timerHead.textContent = `Face Verified (${pending.name}) — Proximity Timer Running`;
+        timerSub.textContent = "Open your registered mobile app and tap Verify Proximity while holding phone near door.";
+        timerDigits.textContent = `${ceilRem}s`;
+        timerFill.style.width = `${pct.toFixed(1)}%`;
+
+        banner.className = "banner warn";
+        banner.textContent = `FACE VERIFIED (${pending.name}) — Tap Verify in mobile app (${ceilRem}s remaining)`;
+        overlayNote.textContent = `Face verified: ${pending.name} | Waiting mobile + BLE (${ceilRem}s)`;
+        gateStateEl.textContent = `WAIT_PROXIMITY (${ceilRem}s)`;
+      } else {
+        if (bgController) bgController.setAccent("#d8ff6c");
+        step1.className = "step-box";
+        if (lastDet && lastDet.timestamp) {
+          step1Val.textContent = lastDet.name ? `Last Seen: ${lastDet.name}` : "Standby";
+          step1Meta.textContent = `Last score ${Number(lastDet.confidence || 0).toFixed(3)} (${lastDet.decision || "LOCKED"})`;
+        } else {
+          step1Val.textContent = "Waiting for Face";
+          const simVal = Number(settings.similarity_threshold || 0.38);
+          step1Meta.textContent = `Match threshold >= ${Math.round(simVal * 100)}% (${simVal.toFixed(2)})`;
+        }
+
+        step2.className = "step-box";
+        step2Val.textContent = settings.ble_required ? "Awaiting Step 1 Face" : "BLE 2FA Disabled";
+        step2Meta.textContent = settings.ble_required
+          ? `Once face verifies, ${Math.round(windowSec)}s mobile + BLE RSSI timer starts`
+          : "Enable BLE 2FA in Admin Settings for two-step verification";
+
+        timerPanel.className = "timer-box";
+        timerHead.textContent = `Standby — ${Math.round(windowSec)}s Proximity Timer Idle`;
+        timerSub.textContent = "Door opens only after face verification AND mobile app token + BLE RSSI check pass.";
+        timerDigits.textContent = `${Math.round(windowSec)}s`;
+        timerFill.style.width = "0%";
+
+        banner.className = "banner";
+        banner.textContent = "Standby (Blinking Blue) — Look at camera for Step 1 Face Verification";
+        overlayNote.textContent = "Stand in front of camera for Step 1 Face Verification";
+        gateStateEl.textContent = h.mcu_lock_status || "LOCKED";
+      }
+
+      // Live BLE Telemetry metrics & table
+      const devs = bp.authorized_devices || [];
+      const activeDevs = devs.filter(d => d.fresh);
+      const pendingDev = pending.active
+        ? devs.find(d => Number(d.user_id) === Number(pending.user_id))
+        : null;
+      const primaryDev = pendingDev || activeDevs[0] || devs[0] || null;
+
+      if (pending.active && pending.ble_rssi != null) {
+        document.getElementById("m-ble-rssi").textContent = `${Number(pending.ble_rssi).toFixed(1)} dBm`;
+        document.getElementById("m-ble-dist").textContent =
+          pending.ble_distance_m != null ? `${Number(pending.ble_distance_m).toFixed(2)} m` : "-- m";
+      } else if (primaryDev && primaryDev.fresh) {
+        document.getElementById("m-ble-rssi").textContent = `${Number(primaryDev.smooth_rssi).toFixed(1)} dBm`;
+        document.getElementById("m-ble-dist").textContent = `${Number(primaryDev.distance_m).toFixed(2)} m`;
+      } else {
+        document.getElementById("m-ble-rssi").textContent = "-- dBm";
+        document.getElementById("m-ble-dist").textContent = "-- m";
+      }
+
+      const tbody = document.getElementById("ble-devices-tbody");
+      if (devs.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5" style="color: var(--muted);">No authorized phone BLE RSSI broadcasts received yet.</td></tr>`;
+      } else {
+        tbody.innerHTML = devs.map(d => {
+          const rangeText = !d.fresh
+            ? `Stale (${d.age_sec}s ago)`
+            : (d.in_range ? "In Range" : "Too Far");
+          const rangeCls = !d.fresh ? "pill" : (d.in_range ? "pill ok" : "pill warn");
+          return `
+            <tr>
+              <td><strong>${escapeHtml(d.name)}</strong></td>
+              <td>${escapeHtml(d.smooth_rssi)} dBm</td>
+              <td>${escapeHtml(d.distance_m)} m</td>
+              <td>${escapeHtml(d.auth_method)}</td>
+              <td><span class="${rangeCls}">${escapeHtml(rangeText)}</span></td>
+            </tr>
+          `;
+        }).join("");
+      }
+
+      document.getElementById("hw-summary").textContent =
+        `MCU Lock: ${h.mcu_lock_status || "LOCKED"} | Phase: ${h.mcu_gate_phase || "LOCKED"} | Enrolled Personnel: ${h.enrolled_users ?? 0} (${h.active_embeddings ?? 0} embeddings)`;
+
+      renderDoorModal(doorCd, lastDet, bp);
+    }
+
     async function loadHealth() {
-      let detectionChanged = false;
       try {
-        const h = await apiFetch("/api/health");
-        const camEnabled = h.camera.camera_enabled !== false;
-
-        const loggedIn = Boolean(adminToken);
-        document.getElementById("btn-usb-start").disabled = !loggedIn || camEnabled;
-        document.getElementById("btn-usb-stop").disabled = !loggedIn || !camEnabled;
-        document.getElementById("btn-enroll-usb-cam").disabled = !loggedIn || !h.camera.camera_connected;
-
-        const d = h.camera.last_detection;
-        if (d && d.timestamp !== lastSeenDetectionTs) {
-          lastSeenDetectionTs = d.timestamp;
-          detectionChanged = true;
-          const bannerDecision = d.decision || (d.granted ? "GRANTED" : "DENIED");
-          showGateBanner(
-            bannerDecision,
-            d.name,
-            d.confidence,
-            d.detail || "",
-            bannerDecision === "GRANTED" ? (h.door_countdown || null) : null
-          );
-        }
-
-        const bp = h.ble_proximity || {};
-        const badge = document.getElementById("prox-badge");
-        const proxLive = document.getElementById("prox-live");
-        const activeDevs = (bp.authorized_devices || []).filter(dev => dev.fresh);
-        if (!h.settings.ble_required) {
-          badge.className = "badge";
-          badge.textContent = bp.scanner_online ? "BLE Scanner: Ready (2FA Off)" : "BLE 2FA: Off";
-        } else if (bp.scanner_online) {
-          badge.className = "badge ok";
-          badge.textContent = `BLE 2FA: Active (${bp.scanner_adapter || "hci0"})`;
-        } else {
-          badge.className = "badge warn";
-          badge.textContent = "BLE 2FA: Waiting for Host Scanner";
-        }
-
-        if (activeDevs.length > 0) {
-          proxLive.textContent = "Authorized Phones Nearby: " + activeDevs
-            .map(dev => `${dev.name} (${dev.distance_m}m, ${dev.smooth_rssi} dBm, ${dev.auth_method})`)
-            .join(" | ");
-        } else {
-          const scannerInfo = bp.scanner_online ? "Host BLE scanner online" : "Run host/host_ble_scanner.py on UNO Q host";
-          proxLive.textContent = `BLE Proximity: No authorized phones transmitting right now (${scannerInfo}).`;
-        }
-
-        const setVal = (id, val, isBool = false) => {
-          const el = document.getElementById(id);
-          if (!el || document.activeElement === el) return;
-          if (isBool) el.checked = Boolean(val);
-          else el.value = val;
-        };
-        setVal("cfg-threshold", h.settings.similarity_threshold);
-        setVal("cfg-duration", h.settings.unlock_duration_ms);
-        setVal("cfg-ble-required", h.settings.ble_required, true);
-        setVal("cfg-ble-strict-dynamic", h.settings.ble_strict_dynamic, true);
-        setVal("cfg-max-prox", h.settings.max_proximity_m);
-        setVal("cfg-prox-ttl", h.settings.proximity_ttl_sec);
-        setVal("cfg-path-loss", h.settings.path_loss_n);
-        setVal("cfg-face-dist-required", h.settings.face_distance_required, true);
-        setVal("cfg-max-face-dist", h.settings.max_face_distance_m);
-        setVal("cfg-focal-px", h.settings.camera_focal_px);
+        const res = await fetch("/api/health", { cache: "no-store" });
+        if (!res.ok) return;
+        const h = await res.json();
+        h._fetched_at_ms = Date.now();
+        lastHealthSnapshot = h;
+        renderVerificationState(h);
       } catch (err) {
         console.error(err);
       }
-      return detectionChanged;
     }
 
-    function escapeHtml(str) {
-      return String(str ?? "").replace(/[&<>"']/g, s => ({
-        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-      }[s]));
-    }
-
-    let pollTick = 0;
-    async function pollStatusLoop() {
-      const changed = await loadHealth();
-      pollTick += 1;
-      if (changed || pollTick % 2 === 0) {
-        await loadLogs();
+    // Smooth sub-second client tick for 30s proximity timer & 5s door countdown between polls
+    setInterval(() => {
+      if (!lastHealthSnapshot) return;
+      const elapsedSec = (Date.now() - lastHealthSnapshot._fetched_at_ms) / 1000;
+      const cloned = JSON.parse(JSON.stringify(lastHealthSnapshot));
+      if (cloned.pending_verification && cloned.pending_verification.active) {
+        const rem = Math.max(0, Number(cloned.pending_verification.remaining_sec || 0) - elapsedSec);
+        cloned.pending_verification.remaining_sec = rem;
+        if (rem <= 0) cloned.pending_verification.active = false;
       }
-      setTimeout(pollStatusLoop, 2500);
+      if (cloned.door_countdown && cloned.door_countdown.active) {
+        const remMs = Math.max(0, Number(cloned.door_countdown.remaining_ms || 0) - elapsedSec * 1000);
+        cloned.door_countdown.remaining_ms = remMs;
+        const introRem = Math.max(0, Number(cloned.door_countdown.intro_remaining_ms || 0) - elapsedSec * 1000);
+        cloned.door_countdown.intro_remaining_ms = introRem;
+        if (introRem <= 0) {
+          cloned.door_countdown.phase = remMs > 400 ? "COUNTDOWN" : "CLOSING";
+          cloned.door_countdown.countdown_remaining_sec = Math.max(1, Math.ceil((remMs - 400) / 1000));
+        }
+        if (remMs <= 0) cloned.door_countdown.active = false;
+      }
+      renderVerificationState(cloned);
+    }, 200);
+
+    async function pollLoop() {
+      await loadHealth();
+      setTimeout(pollLoop, 900);
     }
 
-    renderAdminState();
+    function openThresholdModal() {
+      const s = (lastHealthSnapshot && lastHealthSnapshot.settings) || {};
+      const sim = Number(s.similarity_threshold ?? 0.38);
+      const prox = Number(s.max_proximity_m ?? 1.5);
+      document.getElementById("thr-face-pct").value = String(Math.round(sim * 100));
+      document.getElementById("thr-prox-m").value = prox.toFixed(1);
+      const hasToken = Boolean(sessionStorage.getItem("gate_admin_token"));
+      document.getElementById("thr-pin-wrap").classList.toggle("hidden", hasToken);
+      document.getElementById("thr-pin").value = "";
+      const msgEl = document.getElementById("thr-msg");
+      msgEl.textContent = "";
+      msgEl.className = "msg";
+      document.getElementById("threshold-modal").classList.remove("hidden");
+    }
+
+    function closeThresholdModal() {
+      document.getElementById("threshold-modal").classList.add("hidden");
+    }
+
+    async function saveThresholds() {
+      const msgEl = document.getElementById("thr-msg");
+      const setThrMsg = (txt, cls = "") => {
+        msgEl.textContent = txt;
+        msgEl.className = "msg" + (cls ? " " + cls : "");
+      };
+
+      const pct = Number(document.getElementById("thr-face-pct").value);
+      const proxM = Number(document.getElementById("thr-prox-m").value);
+      if (!Number.isFinite(pct) || pct < 20 || pct > 85) {
+        return setThrMsg("Face percentage must be between 20% and 85%.", "err");
+      }
+      if (!Number.isFinite(proxM) || proxM < 0.3 || proxM > 15.0) {
+        return setThrMsg("Proximity distance must be between 0.3m and 15.0m.", "err");
+      }
+
+      let token = sessionStorage.getItem("gate_admin_token") || "";
+      if (!token) {
+        const pin = document.getElementById("thr-pin").value.trim();
+        if (!pin) return setThrMsg("Enter Admin PIN to save thresholds.", "err");
+        setThrMsg("Verifying Admin PIN...");
+        const loginRes = await fetch("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pin }),
+        });
+        const loginData = await loginRes.json().catch(() => ({}));
+        if (!loginRes.ok || !loginData.token) {
+          return setThrMsg(loginData.detail || "Invalid Admin PIN.", "err");
+        }
+        token = loginData.token;
+        sessionStorage.setItem("gate_admin_token", token);
+      }
+
+      setThrMsg("Saving thresholds...");
+      const res = await fetch("/api/settings", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Admin-Token": token,
+        },
+        body: JSON.stringify({
+          similarity_threshold: Number((pct / 100).toFixed(3)),
+          max_proximity_m: Number(proxM.toFixed(2)),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        sessionStorage.removeItem("gate_admin_token");
+        document.getElementById("thr-pin-wrap").classList.remove("hidden");
+        return setThrMsg("Session expired. Enter Admin PIN and try again.", "err");
+      }
+      if (!res.ok) {
+        return setThrMsg(data.detail || "Failed to save thresholds.", "err");
+      }
+
+      setThrMsg(
+        `Saved: Face >= ${Math.round(data.settings.similarity_threshold * 100)}%, Max Distance <= ${Number(data.settings.max_proximity_m).toFixed(2)} m`,
+        "ok"
+      );
+      await loadHealth();
+      setTimeout(closeThresholdModal, 550);
+    }
+
     applyStreamMode();
-    loadLogs();
-    pollStatusLoop();
+    pollLoop();
   </script>
 </body>
 </html>

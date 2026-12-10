@@ -20,7 +20,10 @@ static const uint8_t STATUS_LED_B = LED_BUILTIN + 2;  // LED3_B
 static const int MATRIX_W = 13;
 static const int MATRIX_H = 8;
 static const int MATRIX_PIXELS = MATRIX_W * MATRIX_H;
-static const unsigned long COUNTDOWN_TOTAL_MS = 5000UL;
+static const unsigned long COUNTDOWN_TOTAL_MS = 10000UL;
+static const unsigned long STANDBY_BLINK_HALF_MS = 500UL;
+static const unsigned long DENY_INTRO_MS = 3600UL;
+static const unsigned long STATE_CLOSE_MS = 400UL;
 
 Arduino_LED_Matrix matrix;
 K_MUTEX_DEFINE(state_mtx);
@@ -34,10 +37,11 @@ enum GateVisualState {
 
 static GateVisualState current_state = STATE_LOCKED;
 static GateVisualState last_hw_state = (GateVisualState)-1;
+static bool last_standby_blue_on = true;
 static unsigned long state_started_ms = 0;
-static unsigned long deny_until_ms = 0;
 static unsigned long wait_until_ms = 0;
 static unsigned long capture_until_ms = 0;
+static bool capture_active = false;
 static unsigned long last_render_ms = 0;
 static bool camera_paused = false;
 static int match_score_pct = 100;
@@ -46,7 +50,10 @@ static char welcome_msg[24] = "OK ACCESS";
 static int welcome_scroll_width = 36;
 static unsigned long unlock_scroll_ms = 2400;
 static unsigned long unlock_countdown_start_ms = 1840;
-static unsigned long unlock_total_ms = 1840 + 2400 + COUNTDOWN_TOTAL_MS + 400;
+static unsigned long unlock_countdown_total_ms = COUNTDOWN_TOTAL_MS;
+static unsigned long unlock_total_ms = 1840 + 2400 + COUNTDOWN_TOTAL_MS + STATE_CLOSE_MS;
+static unsigned long deny_countdown_total_ms = COUNTDOWN_TOTAL_MS;
+static unsigned long deny_total_ms = DENY_INTRO_MS + COUNTDOWN_TOTAL_MS + STATE_CLOSE_MS;
 
 static bool buzzer_active = false;
 static unsigned long buzzer_until_ms = 0;
@@ -298,6 +305,46 @@ static void render_standby_frame(unsigned long now) {
   }
 }
 
+static void render_countdown_frame(unsigned long cd_elapsed, unsigned long cd_total_ms) {
+  int rem_sec = (int)((cd_total_ms - cd_elapsed + 999UL) / 1000UL);
+  if (rem_sec < 1) rem_sec = 1;
+
+  if (rem_sec <= 5) {
+    const uint8_t* digit_rows = BIG_DIGITS[rem_sec - 1];
+    for (int r = 0; r < 6; ++r) {
+      for (int c = 0; c < 5; ++c) {
+        if (digit_rows[r] & (1 << (4 - c))) {
+          fb_set(4 + c, r, 7);
+        }
+      }
+    }
+  } else {
+    char buf[4];
+    if (rem_sec >= 10) {
+      buf[0] = (char)('0' + (rem_sec / 10) % 10);
+      buf[1] = (char)('0' + (rem_sec % 10));
+      buf[2] = '\0';
+      draw_scrolling_text(buf, 3, 1, 7);
+    } else {
+      buf[0] = (char)('0' + rem_sec);
+      buf[1] = '\0';
+      draw_scrolling_text(buf, 5, 1, 7);
+    }
+  }
+
+  // Blinking side dots each half-second to show active countdown timer
+  uint8_t pulse = ((cd_elapsed % 1000UL) < 500UL) ? 6 : 2;
+  fb_set(1, 2, pulse); fb_set(1, 3, pulse);
+  fb_set(11, 2, pulse); fb_set(11, 3, pulse);
+
+  // Bottom 13-LED progress bar shrinking across the countdown window
+  int lit = MATRIX_W - (int)((cd_elapsed * MATRIX_W) / cd_total_ms);
+  if (lit < 1) lit = 1;
+  for (int x = 0; x < lit; ++x) {
+    fb_set(x, 7, (x == lit - 1) ? 7 : 4);
+  }
+}
+
 static void render_unlocked_frame(unsigned long elapsed) {
   fb_clear();
   // Stage 1 (0..640ms): Confidence score bar meter
@@ -340,39 +387,16 @@ static void render_unlocked_frame(unsigned long elapsed) {
     return;
   }
 
-  // Stage 5: 5-second closing countdown (5 -> 4 -> 3 -> 2 -> 1) + bottom progress bar
+  // Stage 5: Configurable closing countdown + bottom progress bar
   unsigned long cd_elapsed = elapsed - unlock_countdown_start_ms;
-  if (cd_elapsed < COUNTDOWN_TOTAL_MS) {
-    int rem_sec = 5 - (int)(cd_elapsed / 1000UL);
-    if (rem_sec < 1) rem_sec = 1;
-    if (rem_sec > 5) rem_sec = 5;
-
-    const uint8_t* digit_rows = BIG_DIGITS[rem_sec - 1];
-    for (int r = 0; r < 6; ++r) {
-      for (int c = 0; c < 5; ++c) {
-        if (digit_rows[r] & (1 << (4 - c))) {
-          fb_set(4 + c, r, 7);
-        }
-      }
-    }
-
-    // Blinking side dots each half-second to show active closing timer
-    uint8_t pulse = ((cd_elapsed % 1000UL) < 500UL) ? 6 : 2;
-    fb_set(1, 2, pulse); fb_set(1, 3, pulse);
-    fb_set(11, 2, pulse); fb_set(11, 3, pulse);
-
-    // Bottom 13-LED progress bar shrinking across 5 seconds
-    int lit = MATRIX_W - (int)((cd_elapsed * MATRIX_W) / COUNTDOWN_TOTAL_MS);
-    if (lit < 1) lit = 1;
-    for (int x = 0; x < lit; ++x) {
-      fb_set(x, 7, (x == lit - 1) ? 7 : 4);
-    }
+  if (cd_elapsed < unlock_countdown_total_ms) {
+    render_countdown_frame(cd_elapsed, unlock_countdown_total_ms);
     return;
   }
 
   // Stage 6 (last 400ms): Sliding doors close back shut
-  unsigned long cl_elapsed = cd_elapsed - COUNTDOWN_TOTAL_MS;
-  int gap = 5 - (int)((cl_elapsed * 6UL) / 400UL);
+  unsigned long cl_elapsed = cd_elapsed - unlock_countdown_total_ms;
+  int gap = 5 - (int)((cl_elapsed * 6UL) / STATE_CLOSE_MS);
   if (gap < 0) gap = 0;
   draw_sliding_doors(gap, false);
 }
@@ -402,9 +426,21 @@ static void render_denied_frame(unsigned long elapsed) {
     }
     return;
   }
-  // Stage 3 (1700..2800ms): Scrolling "NO" alert text
-  int shift = (int)((elapsed - 1700UL) / 70UL);
-  draw_scrolling_text("DENY", 13 - shift, 1, 7);
+  // Stage 3 (1700..DENY_INTRO_MS): Scrolling "DENY" alert text
+  if (elapsed < DENY_INTRO_MS) {
+    int shift = (int)((elapsed - 1700UL) / 65UL);
+    draw_scrolling_text("DENY", 13 - shift, 1, 7);
+    for (int x = 0; x < MATRIX_W; ++x) fb_set(x, 7, 2);
+    return;
+  }
+  // Stage 4: 10-second denied lockout countdown (Red light stays ON until finished)
+  unsigned long cd_elapsed = elapsed - DENY_INTRO_MS;
+  if (cd_elapsed < deny_countdown_total_ms) {
+    render_countdown_frame(cd_elapsed, deny_countdown_total_ms);
+    return;
+  }
+  // Stage 5 (last 400ms): Solid locked padlock before returning to standby blink
+  draw_padlock(0, 7, 7, 1);
 }
 
 static void render_wait_frame(unsigned long elapsed) {
@@ -429,6 +465,7 @@ static void render_wait_frame(unsigned long elapsed) {
 
 static void render_capture_flash(unsigned long remaining) {
   fb_clear();
+  if (remaining > 650UL) remaining = 650UL;
   unsigned long elapsed = 650UL - remaining;
   if (elapsed < 180UL) {
     for (int y = 0; y < MATRIX_H; ++y)
@@ -443,7 +480,7 @@ static void render_capture_flash(unsigned long remaining) {
   }
 }
 
-static void apply_hw_outputs(GateVisualState st) {
+static void apply_hw_outputs(GateVisualState st, bool standby_blue_on = true) {
   if (st == STATE_UNLOCKED) {
     write_lock_pin(true);
     set_rgb(false, true, false);  // Green
@@ -455,7 +492,7 @@ static void apply_hw_outputs(GateVisualState st) {
     set_rgb(true, true, false);   // Amber
   } else {
     write_lock_pin(false);
-    set_rgb(false, false, true);  // Blue standby
+    set_rgb(false, false, standby_blue_on);  // Blinking Blue standby
   }
 }
 
@@ -488,7 +525,8 @@ static void prepare_welcome_banner(const String& user_name) {
   if (scroll_ms < 1400UL) scroll_ms = 1400UL;
   unlock_scroll_ms = scroll_ms;
   unlock_countdown_start_ms = 1840UL + unlock_scroll_ms;
-  unlock_total_ms = unlock_countdown_start_ms + COUNTDOWN_TOTAL_MS + 400UL;
+  unlock_countdown_total_ms = COUNTDOWN_TOTAL_MS;
+  unlock_total_ms = unlock_countdown_start_ms + unlock_countdown_total_ms + STATE_CLOSE_MS;
 }
 
 // --- RPC Handlers ---
@@ -512,6 +550,7 @@ String set_camera_paused(int paused) {
 
 String flash_capture() {
   k_mutex_lock(&state_mtx, K_FOREVER);
+  capture_active = true;
   capture_until_ms = millis() + 650UL;
   last_render_ms = 0;
   k_mutex_unlock(&state_mtx);
@@ -519,9 +558,23 @@ String flash_capture() {
 }
 
 String unlock_door(String user_name, int duration_ms) {
-  (void)duration_ms;
   k_mutex_lock(&state_mtx, K_FOREVER);
   prepare_welcome_banner(user_name);
+  unsigned long hold_ms = COUNTDOWN_TOTAL_MS;
+  if (duration_ms > 0) {
+    unsigned long req = (unsigned long)duration_ms;
+    unsigned long overhead = unlock_countdown_start_ms + STATE_CLOSE_MS;
+    if (req > overhead) {
+      hold_ms = req - overhead;
+    } else if (req >= 1000UL) {
+      hold_ms = req;
+    }
+  }
+  if (hold_ms < 1000UL) hold_ms = 1000UL;
+  if (hold_ms > 15000UL) hold_ms = 15000UL;
+  unlock_countdown_total_ms = hold_ms;
+  unlock_total_ms = unlock_countdown_start_ms + unlock_countdown_total_ms + STATE_CLOSE_MS;
+
   current_state = STATE_UNLOCKED;
   last_hw_state = (GateVisualState)-1;
   state_started_ms = millis();
@@ -540,7 +593,8 @@ String deny_access() {
     current_state = STATE_DENIED;
     last_hw_state = (GateVisualState)-1;
     state_started_ms = now;
-    deny_until_ms = now + 2800UL;
+    deny_countdown_total_ms = COUNTDOWN_TOTAL_MS;
+    deny_total_ms = DENY_INTRO_MS + deny_countdown_total_ms + STATE_CLOSE_MS;
     last_render_ms = 0;
     digitalWrite(BUZZER_PIN, HIGH);
     buzzer_active = true;
@@ -552,13 +606,15 @@ String deny_access() {
 
 String proximity_wait() {
   k_mutex_lock(&state_mtx, K_FOREVER);
-  if (current_state != STATE_UNLOCKED) {
+  if (current_state != STATE_UNLOCKED && current_state != STATE_DENIED) {
     unsigned long now = millis();
-    current_state = STATE_PROXIMITY_WAIT;
-    last_hw_state = (GateVisualState)-1;
-    state_started_ms = now;
-    wait_until_ms = now + 2500UL;
-    last_render_ms = 0;
+    if (current_state != STATE_PROXIMITY_WAIT) {
+      current_state = STATE_PROXIMITY_WAIT;
+      last_hw_state = (GateVisualState)-1;
+      state_started_ms = now;
+      last_render_ms = 0;
+    }
+    wait_until_ms = now + 32000UL;
   }
   k_mutex_unlock(&state_mtx);
   return "WAIT_PROXIMITY";
@@ -594,8 +650,8 @@ String get_gate_phase() {
       return "ANIMATING";
     }
     unsigned long cd_elapsed = elapsed - unlock_countdown_start_ms;
-    if (cd_elapsed < COUNTDOWN_TOTAL_MS) {
-      int rem_sec = 5 - (int)(cd_elapsed / 1000UL);
+    if (cd_elapsed < unlock_countdown_total_ms) {
+      int rem_sec = (int)((unlock_countdown_total_ms - cd_elapsed + 999UL) / 1000UL);
       if (rem_sec < 1) rem_sec = 1;
       k_mutex_unlock(&state_mtx);
       return String("COUNTDOWN:") + String(rem_sec);
@@ -603,10 +659,25 @@ String get_gate_phase() {
     k_mutex_unlock(&state_mtx);
     return "CLOSING";
   }
+  if (current_state == STATE_DENIED) {
+    unsigned long elapsed = now - state_started_ms;
+    if (elapsed < DENY_INTRO_MS) {
+      k_mutex_unlock(&state_mtx);
+      return "DENIED_ANIMATING";
+    }
+    unsigned long cd_elapsed = elapsed - DENY_INTRO_MS;
+    if (cd_elapsed < deny_countdown_total_ms) {
+      int rem_sec = (int)((deny_countdown_total_ms - cd_elapsed + 999UL) / 1000UL);
+      if (rem_sec < 1) rem_sec = 1;
+      k_mutex_unlock(&state_mtx);
+      return String("DENIED_COUNTDOWN:") + String(rem_sec);
+    }
+    k_mutex_unlock(&state_mtx);
+    return "DENIED_CLOSING";
+  }
   GateVisualState st = current_state;
   bool paused = camera_paused;
   k_mutex_unlock(&state_mtx);
-  if (st == STATE_DENIED) return "DENIED";
   if (st == STATE_PROXIMITY_WAIT) return "WAIT_PROXIMITY";
   return paused ? "PAUSED" : "LOCKED";
 }
@@ -641,18 +712,21 @@ void setup() {
 }
 
 void loop() {
-  unsigned long now = millis();
-
   k_mutex_lock(&state_mtx, K_FOREVER);
+  unsigned long now = millis();
   if (buzzer_active && (long)(now - buzzer_until_ms) >= 0) {
     digitalWrite(BUZZER_PIN, LOW);
     buzzer_active = false;
   }
 
+  if (capture_active && (long)(capture_until_ms - now) <= 0) {
+    capture_active = false;
+  }
+
   if (current_state == STATE_UNLOCKED && (unsigned long)(now - state_started_ms) >= unlock_total_ms) {
     current_state = STATE_LOCKED;
     last_hw_state = (GateVisualState)-1;
-  } else if (current_state == STATE_DENIED && (long)(now - deny_until_ms) >= 0) {
+  } else if (current_state == STATE_DENIED && (unsigned long)(now - state_started_ms) >= deny_total_ms) {
     current_state = STATE_LOCKED;
     last_hw_state = (GateVisualState)-1;
   } else if (current_state == STATE_PROXIMITY_WAIT && (long)(now - wait_until_ms) >= 0) {
@@ -660,14 +734,18 @@ void loop() {
     last_hw_state = (GateVisualState)-1;
   }
 
-  if (last_hw_state != current_state) {
+  bool standby_blue_on = (current_state == STATE_LOCKED)
+    ? (((now / STANDBY_BLINK_HALF_MS) % 2UL) == 0UL)
+    : true;
+  if (last_hw_state != current_state || (current_state == STATE_LOCKED && standby_blue_on != last_standby_blue_on)) {
     last_hw_state = current_state;
-    apply_hw_outputs(current_state);
+    last_standby_blue_on = standby_blue_on;
+    apply_hw_outputs(current_state, standby_blue_on);
   }
 
   if (last_render_ms == 0 || (unsigned long)(now - last_render_ms) >= 55UL) {
     last_render_ms = now;
-    if ((long)(capture_until_ms - now) > 0) {
+    if (capture_active) {
       render_capture_flash(capture_until_ms - now);
     } else if (current_state == STATE_UNLOCKED) {
       render_unlocked_frame(now - state_started_ms);

@@ -141,9 +141,11 @@ data class ProximitySnapshot(
 @Serializable
 data class DoorCountdownSnapshot(
     val active: Boolean = false,
-    val phase: String = "locked",
+    val phase: String = "LOCKED",
     @SerialName("remaining_ms") val remainingMs: Long = 0L,
     @SerialName("total_ms") val totalMs: Long = 0L,
+    @SerialName("intro_remaining_ms") val introRemainingMs: Int = 0,
+    @SerialName("countdown_remaining_sec") val countdownRemainingSec: Int = 0,
     val name: String? = null,
 )
 

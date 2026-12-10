@@ -9,11 +9,15 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,13 +29,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.accessgate.companion.ui.theme.Emerald
+import com.accessgate.companion.ui.theme.LocalHoviraPalette
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -49,6 +54,7 @@ fun QrScannerView(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val p = LocalHoviraPalette.current
     val latestOnDetected = rememberUpdatedState(onQrDetected)
     val latestOnError = rememberUpdatedState(onScannerError)
     val latestPaused = rememberUpdatedState(paused)
@@ -119,29 +125,68 @@ fun QrScannerView(
         }
     }
 
+    // Styled like Hovira's CCTV `.ga-cam` glass-framed live viewfinder
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .border(1.dp, Emerald.copy(alpha = 0.5f), RoundedCornerShape(16.dp)),
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color(0xFF262A27))
+            .border(1.dp, p.line, RoundedCornerShape(22.dp)),
         contentAlignment = Alignment.Center,
     ) {
         AndroidView(
             factory = { previewView },
             modifier = Modifier.fillMaxSize(),
         )
+
+        // Top-left live camera pill (`.ga-cam` CCTV pill)
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(12.dp)
+                .clip(CircleShape)
+                .background(Color(0x8C0A0A0C))
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(if (paused) p.warn else p.tileGreen),
+            )
+            Text(
+                text = if (paused) "VERIFYING QR" else "QR SCANNER",
+                color = Color.White,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.4.sp,
+            )
+        }
+
+        // Centered QR reticle
         Box(
             modifier = Modifier
-                .size(200.dp)
-                .border(2.5.dp, Emerald, RoundedCornerShape(18.dp)),
+                .size(196.dp)
+                .border(2.5.dp, p.tileGreen, RoundedCornerShape(22.dp)),
         )
-        Text(
-            text = "Point camera at the Pairing QR in UNO Q Personnel",
-            color = Color.White,
-            fontSize = 12.sp,
-            textAlign = TextAlign.Center,
+
+        // Bottom frosted prompt pill
+        Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(12.dp),
-        )
+                .padding(12.dp)
+                .clip(CircleShape)
+                .background(Color(0xA60A0A0C))
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+        ) {
+            Text(
+                text = "Point camera at the Pairing QR in UNO Q Personnel",
+                color = Color.White,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }

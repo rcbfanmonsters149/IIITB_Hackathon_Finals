@@ -114,6 +114,7 @@ class CameraWorker:
         on_access_decision_fn: Callable[[DetectionMatch, str, dict | None], None],
         evaluate_access_fn: Callable[[DetectionMatch, dict], dict] | None = None,
         on_access_wait_fn: Callable[[DetectionMatch, dict], None] | None = None,
+        get_gate_state_fn: Callable[[], str] | None = None,
     ):
         self._engine = engine
         self._get_gallery = get_gallery_fn
@@ -121,6 +122,7 @@ class CameraWorker:
         self._on_decision = on_access_decision_fn
         self._evaluate_access = evaluate_access_fn
         self._on_wait = on_access_wait_fn
+        self._get_gate_state = get_gate_state_fn
 
         self._stop_event = threading.Event()
         self._wake_event = threading.Event()
@@ -169,6 +171,23 @@ class CameraWorker:
         self._wake_event.clear()
         return self._stop_event.is_set()
 
+    def _is_enabled(self) -> bool:
+        with self._state_cond:
+            return self._enabled
+
+    def _clear_raw_frame(self) -> None:
+        with self._raw_frame_lock:
+            self._latest_raw_frame = None
+            self._latest_raw_ts = 0.0
+
+    def _apply_disconnected_locked(self, name: str) -> None:
+        self._clear_raw_frame()
+        self._camera_connected = False
+        self._camera_name = name if self._enabled else "Paused"
+        self._camera_path = ""
+        self._streak_user_id = None
+        self._streak_count = 0
+
     def set_enabled(self, enabled: bool) -> dict:
         """Enable or pause USB camera capture from the dashboard."""
         want = bool(enabled)
@@ -176,14 +195,7 @@ class CameraWorker:
             self._enabled = want
             self._wake_event.set()
             if not want:
-                with self._raw_frame_lock:
-                    self._latest_raw_frame = None
-                    self._latest_raw_ts = 0.0
-                self._camera_connected = False
-                self._camera_name = "Paused"
-                self._camera_path = ""
-                self._streak_user_id = None
-                self._streak_count = 0
+                self._apply_disconnected_locked("Paused")
                 self._set_latest_jpeg(
                     _build_standby_frame("USB Camera Paused (Stopped from Dashboard)")
                 )
@@ -196,14 +208,15 @@ class CameraWorker:
 
     def get_latest_raw_frame(self, max_age_sec: float = 3.0) -> np.ndarray | None:
         """Return a copy of the latest un-annotated BGR frame if USB camera is active."""
-        if not self._enabled or not self._camera_connected:
-            return None
-        with self._raw_frame_lock:
-            if self._latest_raw_frame is None:
+        with self._state_cond:
+            if not self._enabled or not self._camera_connected:
                 return None
-            if (time.monotonic() - self._latest_raw_ts) > max_age_sec:
-                return None
-            return self._latest_raw_frame.copy()
+            with self._raw_frame_lock:
+                if self._latest_raw_frame is None:
+                    return None
+                if (time.monotonic() - self._latest_raw_ts) > max_age_sec:
+                    return None
+                return self._latest_raw_frame.copy()
 
     def get_latest_jpeg(self) -> bytes:
         with self._frame_lock:
@@ -217,13 +230,14 @@ class CameraWorker:
             return self._latest_jpeg, self._frame_seq
 
     def get_status(self) -> dict:
-        return {
-            "camera_enabled": self._enabled,
-            "camera_connected": self._camera_connected,
-            "camera_name": self._camera_name,
-            "camera_path": self._camera_path,
-            "last_detection": self._last_detection,
-        }
+        with self._state_cond:
+            return {
+                "camera_enabled": self._enabled,
+                "camera_connected": self._camera_connected,
+                "camera_name": self._camera_name,
+                "camera_path": self._camera_path,
+                "last_detection": dict(self._last_detection) if self._last_detection is not None else None,
+            }
 
     def _set_latest_jpeg(self, jpeg_bytes: bytes) -> None:
         with self._frame_cond:
@@ -252,24 +266,18 @@ class CameraWorker:
         paused_frame_sent = False
         try:
             while not self._stop_event.is_set():
-                if not self._enabled:
+                if not self._is_enabled():
                     if cap is not None:
                         cap.release()
                         cap = None
-                    with self._raw_frame_lock:
-                        self._latest_raw_frame = None
-                        self._latest_raw_ts = 0.0
-                    self._camera_connected = False
-                    self._camera_name = "Paused"
-                    self._camera_path = ""
+                    with self._state_cond:
+                        self._apply_disconnected_locked("Paused")
+                        if not self._enabled and not paused_frame_sent:
+                            self._set_latest_jpeg(
+                                _build_standby_frame("USB Camera Paused (Stopped from Dashboard)")
+                            )
+                            paused_frame_sent = True
                     cached_matches = []
-                    self._streak_count = 0
-                    self._streak_user_id = None
-                    if not paused_frame_sent:
-                        self._set_latest_jpeg(
-                            _build_standby_frame("USB Camera Paused (Stopped from Dashboard)")
-                        )
-                        paused_frame_sent = True
                     self._wait_or_wake(1.0)
                     continue
 
@@ -277,11 +285,11 @@ class CameraWorker:
                 if cap is None or not cap.isOpened():
                     found = discover_usb_camera_device()
                     if found is None:
-                        self._camera_connected = False
-                        self._camera_name = "None"
-                        self._camera_path = ""
+                        with self._state_cond:
+                            self._apply_disconnected_locked("None")
+                            if self._enabled:
+                                self._set_latest_jpeg(_build_standby_frame("No USB Webcam detected on UNO Q"))
                         cached_matches = []
-                        self._set_latest_jpeg(_build_standby_frame("No USB Webcam detected on UNO Q"))
                         self._wait_or_wake(2.5)
                         continue
 
@@ -290,9 +298,15 @@ class CameraWorker:
                     if cap is None:
                         self._wait_or_wake(2.0)
                         continue
-                    self._camera_connected = True
-                    self._camera_name = dev_name
-                    self._camera_path = dev_path
+                    with self._state_cond:
+                        if not self._enabled:
+                            cap.release()
+                            cap = None
+                            self._apply_disconnected_locked("Paused")
+                            continue
+                        self._camera_connected = True
+                        self._camera_name = dev_name
+                        self._camera_path = dev_path
                     frame_idx = 0
                     cached_matches = []
 
@@ -300,14 +314,13 @@ class CameraWorker:
                 if not ok or frame is None:
                     cap.release()
                     cap = None
-                    with self._raw_frame_lock:
-                        self._latest_raw_frame = None
-                        self._latest_raw_ts = 0.0
-                    self._camera_connected = False
+                    with self._state_cond:
+                        self._apply_disconnected_locked("None")
                     cached_matches = []
-                    self._streak_count = 0
-                    self._streak_user_id = None
                     self._wait_or_wake(1.0)
+                    continue
+
+                if not self._is_enabled():
                     continue
 
                 now = time.monotonic()
@@ -328,6 +341,8 @@ class CameraWorker:
                     )
                     cached_matches = matches
                     last_infer_ts = now
+                    if not self._is_enabled():
+                        continue
                     self._process_matches(matches, settings=settings)
                 else:
                     if now - last_infer_ts > 0.8:
@@ -339,9 +354,10 @@ class CameraWorker:
                     )
 
                 frame_idx += 1
-                self._set_latest_jpeg(
-                    self._engine.encode_jpeg(annotated, quality=STREAM_JPEG_QUALITY)
-                )
+                if self._is_enabled():
+                    self._set_latest_jpeg(
+                        self._engine.encode_jpeg(annotated, quality=STREAM_JPEG_QUALITY)
+                    )
                 self._wait_or_wake(STREAM_FRAME_INTERVAL_SEC)
         finally:
             if cap is not None:
@@ -352,6 +368,7 @@ class CameraWorker:
         self._streak_count = 0
         self._wait_user_id = None
         self._wait_started_ts = 0.0
+        self._last_wait_ui_ts = 0.0
 
     def _evaluate_match(self, top_match: DetectionMatch, settings: dict) -> dict:
         if self._evaluate_access is not None:
@@ -366,8 +383,14 @@ class CameraWorker:
         }
 
     def _process_matches(self, matches: list[DetectionMatch], settings: dict | None = None) -> None:
+        now = time.monotonic()
+        gate_state = self._get_gate_state() if self._get_gate_state is not None else "LOCKED"
+        if gate_state in ("UNLOCKED", "DENIED"):
+            return
+
         if not matches:
-            self._reset_streak_and_wait()
+            if gate_state != "WAIT_PROXIMITY":
+                self._reset_streak_and_wait()
             return
 
         active_settings = settings if settings is not None else self._get_settings()
@@ -382,19 +405,19 @@ class CameraWorker:
         evaluation = self._evaluate_match(top_match, active_settings)
         decision = evaluation["decision"]
 
-        self._last_detection = {
-            "name": top_match.name,
-            "confidence": round(top_match.confidence, 3),
-            "granted": decision == "GRANTED",
-            "decision": decision,
-            "reason": evaluation.get("reason", ""),
-            "detail": evaluation.get("detail", ""),
-            "face_distance_m": top_match.estimated_distance_m,
-            "ble_distance_m": evaluation.get("ble_distance_m"),
-            "timestamp": time.time(),
-        }
+        with self._state_cond:
+            self._last_detection = {
+                "name": top_match.name,
+                "confidence": round(top_match.confidence, 3),
+                "granted": decision == "GRANTED",
+                "decision": decision,
+                "reason": evaluation.get("reason", ""),
+                "detail": evaluation.get("detail", ""),
+                "face_distance_m": top_match.estimated_distance_m,
+                "ble_distance_m": evaluation.get("ble_distance_m"),
+                "timestamp": time.time(),
+            }
 
-        now = time.monotonic()
         if top_match.granted and top_match.user_id is not None:
             if self._streak_user_id == top_match.user_id:
                 self._streak_count += 1
@@ -405,6 +428,7 @@ class CameraWorker:
             if decision == "GRANTED":
                 self._wait_user_id = None
                 self._wait_started_ts = 0.0
+                self._last_wait_ui_ts = 0.0
                 if (
                     self._streak_count >= CONSECUTIVE_MATCH_FRAMES
                     and (now - self._last_unlock_ts) >= UNLOCK_COOLDOWN_SEC
@@ -414,22 +438,20 @@ class CameraWorker:
                     self._on_decision(top_match, "usb_camera", evaluation)
                 return
 
-            # Face matched an active user, but waiting for BLE phone proximity or camera closeness
+            # Face matched an active user; wait for 30s phone + BLE RSSI verification (or camera closeness)
             if self._wait_user_id != top_match.user_id:
                 self._wait_user_id = top_match.user_id
                 self._wait_started_ts = now
+                self._last_wait_ui_ts = 0.0
 
             if self._streak_count >= CONSECUTIVE_MATCH_FRAMES:
                 if self._on_wait is not None and (now - self._last_wait_ui_ts) >= PROXIMITY_WAIT_UI_COOLDOWN_SEC:
                     self._last_wait_ui_ts = now
                     self._on_wait(top_match, evaluation)
-                if (
-                    (now - self._wait_started_ts) >= 3.0
-                    and (now - self._last_deny_ts) >= PROXIMITY_DENY_LOG_COOLDOWN_SEC
-                ):
-                    self._last_deny_ts = now
-                    deny_eval = dict(evaluation, decision="DENIED")
-                    self._on_decision(top_match, "usb_camera", deny_eval)
+            return
+
+        if gate_state == "WAIT_PROXIMITY":
+            # Hold active 30s proximity verification window even if user looks down at phone
             return
 
         self._reset_streak_and_wait()

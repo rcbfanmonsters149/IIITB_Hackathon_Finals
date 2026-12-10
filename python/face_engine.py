@@ -61,13 +61,24 @@ class FaceEngine:
 
     @staticmethod
     def decode_base64_image(data: str) -> np.ndarray:
+        if not isinstance(data, str):
+            raise ValueError("Image data must be a base64 string.")
         raw = data.strip()
         if "," in raw and raw.lower().startswith("data:"):
-            raw = raw.split(",", 1)[1]
+            raw = raw.split(",", 1)[1].strip()
+        if not raw:
+            raise ValueError("Image data is empty.")
         img_bytes = base64.b64decode(raw, validate=True)
+        if not img_bytes:
+            raise ValueError("Image data is empty.")
         arr = np.frombuffer(img_bytes, dtype=np.uint8)
-        frame = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-        if frame is None:
+        if arr.size == 0:
+            raise ValueError("Image data is empty.")
+        try:
+            frame = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        except cv2.error as exc:
+            raise ValueError("Could not decode image data.") from exc
+        if frame is None or frame.size == 0:
             raise ValueError("Could not decode image data.")
         return frame
 
@@ -166,6 +177,33 @@ class FaceEngine:
         dist_m = (AVERAGE_EYE_DISTANCE_M * eff_focal) / eye_px
         return round(max(0.15, min(12.0, dist_m)), 2)
 
+    def _match_gallery(
+        self,
+        live_feature: np.ndarray,
+        gallery: list[GalleryEntry],
+    ) -> tuple[float, GalleryEntry | None]:
+        """Match a live SFace descriptor against valid gallery entries of matching shape."""
+        best_score = -1.0
+        best_entry: GalleryEntry | None = None
+        for entry in gallery:
+            vec = entry.embedding
+            if vec.ndim != 2 or vec.shape != live_feature.shape or not np.all(np.isfinite(vec)):
+                continue
+            try:
+                score = float(
+                    self._recognizer.match(
+                        live_feature,
+                        vec,
+                        cv2.FaceRecognizerSF_FR_COSINE,
+                    )
+                )
+            except cv2.error:
+                continue
+            if math.isfinite(score) and score > best_score:
+                best_score = score
+                best_entry = entry
+        return best_score, best_entry
+
     def recognize_frame(
         self,
         frame_bgr: np.ndarray,
@@ -176,6 +214,8 @@ class FaceEngine:
         focal_px: float = 0.0,
     ) -> tuple[list[DetectionMatch], np.ndarray]:
         """Detect faces in a frame, match them against enrolled gallery embeddings, and optionally draw overlays."""
+        if frame_bgr is None or frame_bgr.size == 0:
+            return [], frame_bgr
         orig_h, orig_w = frame_bgr.shape[:2]
         img = self._resize_if_needed(frame_bgr, max_edge=max_edge)
         h, w = img.shape[:2]
@@ -207,20 +247,7 @@ class FaceEngine:
                 )
                 aligned = self._recognizer.alignCrop(img, face)
                 live_feature = self._recognizer.feature(aligned)
-
-                best_score = -1.0
-                best_entry: GalleryEntry | None = None
-                for entry in gallery:
-                    score = float(
-                        self._recognizer.match(
-                            live_feature,
-                            entry.embedding,
-                            cv2.FaceRecognizerSF_FR_COSINE,
-                        )
-                    )
-                    if score > best_score:
-                        best_score = score
-                        best_entry = entry
+                best_score, best_entry = self._match_gallery(live_feature, gallery)
 
                 granted = best_entry is not None and best_score >= similarity_threshold
                 if granted and best_entry is not None:

@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import com.accessgate.companion.data.PairingPayload
 import com.accessgate.companion.security.GateCrypto
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 
 sealed interface BleBroadcastStatus {
     data object Idle : BleBroadcastStatus
@@ -26,10 +27,15 @@ sealed interface BleBroadcastStatus {
 class BleAdvertiserManager(private val context: Context) {
     private val bluetoothManager: BluetoothManager? =
         context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+    @Volatile
     private var activeAdvertiser: BluetoothLeAdvertiser? = null
+    @Volatile
     private var activeCallback: AdvertiseCallback? = null
+    @Volatile
     private var lastStepIndex: Long = -1L
+    @Volatile
     private var lastChallengeNonceHex: String? = null
+    private val broadcastGeneration = AtomicLong(0L)
 
     fun requiredPermissions(): Array<String> {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -65,6 +71,7 @@ class BleAdvertiserManager(private val context: Context) {
         return true to null
     }
 
+    @Synchronized
     @SuppressLint("MissingPermission")
     fun startOrRefreshBroadcast(
         pairing: PairingPayload,
@@ -87,6 +94,7 @@ class BleAdvertiserManager(private val context: Context) {
         }
 
         stopInternal()
+        val opGen = broadcastGeneration.incrementAndGet()
 
         val advertiser = bluetoothManager?.adapter?.bluetoothLeAdvertiser
         if (advertiser == null) {
@@ -133,12 +141,21 @@ class BleAdvertiserManager(private val context: Context) {
 
         val callback = object : AdvertiseCallback() {
             override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
+                if (broadcastGeneration.get() != opGen) {
+                    if (hasBlePermissions()) {
+                        runCatching { advertiser.stopAdvertising(this) }
+                    }
+                    return
+                }
                 lastStepIndex = stepIndex
                 lastChallengeNonceHex = cleanNonce
                 onStatus(BleBroadcastStatus.Active(authLabel, stepIndex))
             }
 
             override fun onStartFailure(errorCode: Int) {
+                if (broadcastGeneration.get() != opGen) {
+                    return
+                }
                 activeCallback = null
                 lastStepIndex = -1L
                 onStatus(BleBroadcastStatus.Error(mapAdvertiseError(errorCode)))
@@ -158,6 +175,7 @@ class BleAdvertiserManager(private val context: Context) {
         }
     }
 
+    @Synchronized
     @SuppressLint("MissingPermission")
     fun stopBroadcast(onStatus: ((BleBroadcastStatus) -> Unit)? = null) {
         stopInternal()
@@ -166,6 +184,7 @@ class BleAdvertiserManager(private val context: Context) {
 
     @SuppressLint("MissingPermission")
     private fun stopInternal() {
+        broadcastGeneration.incrementAndGet()
         val cb = activeCallback
         val adv = activeAdvertiser
         activeCallback = null

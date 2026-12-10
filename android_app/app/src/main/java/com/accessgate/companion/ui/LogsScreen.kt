@@ -2,6 +2,7 @@ package com.accessgate.companion.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,35 +13,31 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.accessgate.companion.data.AccessLogItem
-import com.accessgate.companion.ui.theme.Amber
-import com.accessgate.companion.ui.theme.Cobalt
-import com.accessgate.companion.ui.theme.Crimson
-import com.accessgate.companion.ui.theme.Emerald
-import com.accessgate.companion.ui.theme.SlateBg
-import com.accessgate.companion.ui.theme.SlateCard
-import com.accessgate.companion.ui.theme.TextMuted
-import com.accessgate.companion.ui.theme.TextPrimary
+import com.accessgate.companion.ui.components.HoviraGlassCard
+import com.accessgate.companion.ui.components.HoviraHeroTile
+import com.accessgate.companion.ui.components.HoviraSegmentedControl
+import com.accessgate.companion.ui.components.HoviraStatusBadge
+import com.accessgate.companion.ui.theme.LocalHoviraPalette
 import kotlin.math.roundToInt
 
 @Composable
@@ -49,6 +46,7 @@ fun LogsScreen(
     onRefresh: () -> Unit,
     onFilterChange: (LogFilter) -> Unit,
 ) {
+    val p = LocalHoviraPalette.current
     val filtered = remember(uiState.logs, uiState.logFilter) {
         when (uiState.logFilter) {
             LogFilter.ALL -> uiState.logs
@@ -60,93 +58,130 @@ fun LogsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(SlateBg)
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Bottom,
         ) {
-            Text("My Entry History", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            IconButton(onClick = onRefresh, enabled = !uiState.logsLoading) {
-                if (uiState.logsLoading) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = Cobalt)
-                } else {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "Refresh Logs", tint = Cobalt)
+            Text(
+                text = "My Entry History",
+                color = p.ink,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = "Last: ${TimeUtils.formatServerTimestamp(uiState.logSummary.lastGrantedAt, short = true)}",
+                color = p.muted,
+                fontSize = 11.5.sp,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+            )
+        }
+
+        // Hovira `/energy`-style Colored Pastel KPI Summary Tiles
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            KpiHeroTile(
+                label = "Entries Granted",
+                value = uiState.logSummary.totalGranted.toString(),
+                bg = p.tileGreen,
+                ink = p.tileGreenInk,
+                modifier = Modifier.weight(1f),
+            )
+            val hasDenied = uiState.logSummary.totalDenied > 0
+            if (hasDenied) {
+                KpiHeroTile(
+                    label = "Denied Attempts",
+                    value = uiState.logSummary.totalDenied.toString(),
+                    bg = p.tileCoral,
+                    ink = p.tileCoralInk,
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                HoviraGlassCard(
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        text = "Denied Attempts",
+                        color = p.muted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "0",
+                        color = p.ink,
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
                 }
             }
         }
 
-        // Summary KPI cards
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            SummaryCard(
-                label = "Entries Granted",
-                value = uiState.logSummary.totalGranted.toString(),
-                accent = Emerald,
-                modifier = Modifier.weight(1f),
-            )
-            SummaryCard(
-                label = "Denied Attempts",
-                value = uiState.logSummary.totalDenied.toString(),
-                accent = if (uiState.logSummary.totalDenied > 0) Crimson else TextMuted,
-                modifier = Modifier.weight(1f),
-            )
-        }
-
-        Text(
-            text = "Last Entry: ${TimeUtils.formatServerTimestamp(uiState.logSummary.lastGrantedAt)}",
-            color = TextMuted,
-            fontSize = 12.sp,
+        HoviraSegmentedControl(
+            options = listOf(
+                LogFilter.ALL to "All (${uiState.logs.size})",
+                LogFilter.GRANTED to "Granted",
+                LogFilter.DENIED to "Denied",
+            ),
+            selected = uiState.logFilter,
+            onSelect = onFilterChange,
         )
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = uiState.logFilter == LogFilter.ALL,
-                onClick = { onFilterChange(LogFilter.ALL) },
-                label = { Text("All (${uiState.logs.size})") },
-            )
-            FilterChip(
-                selected = uiState.logFilter == LogFilter.GRANTED,
-                onClick = { onFilterChange(LogFilter.GRANTED) },
-                label = { Text("Granted") },
-            )
-            FilterChip(
-                selected = uiState.logFilter == LogFilter.DENIED,
-                onClick = { onFilterChange(LogFilter.DENIED) },
-                label = { Text("Denied") },
-            )
-        }
-
         if (uiState.logsError != null) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = Amber.copy(alpha = 0.14f)),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth(),
+            HoviraGlassCard(
+                radius = 18.dp,
+                containerColor = p.warn.copy(alpha = 0.14f),
+                borderColor = p.warn.copy(alpha = 0.4f),
             ) {
-                Row(modifier = Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = Amber, modifier = Modifier.size(18.dp))
-                    Text(text = uiState.logsError, color = TextPrimary, fontSize = 12.5.sp)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.WarningAmber,
+                        contentDescription = null,
+                        tint = p.warn,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(text = uiState.logsError, color = p.ink, fontSize = 12.5.sp)
                 }
             }
         }
 
         if (filtered.isEmpty() && !uiState.logsLoading) {
-            Surface(
-                color = SlateCard,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = "No access events recorded for your account yet.",
-                    color = TextMuted,
-                    fontSize = 13.sp,
-                    modifier = Modifier.padding(20.dp),
-                )
+            HoviraGlassCard {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(p.card2),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.History,
+                            contentDescription = null,
+                            tint = p.muted,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Text(
+                        text = "No access events recorded for your account yet.",
+                        color = p.muted,
+                        fontSize = 13.sp,
+                    )
+                }
             }
         } else {
             LazyColumn(
@@ -162,70 +197,116 @@ fun LogsScreen(
 }
 
 @Composable
-private fun SummaryCard(
+private fun KpiHeroTile(
     label: String,
     value: String,
-    accent: Color,
+    bg: Color,
+    ink: Color,
     modifier: Modifier = Modifier,
 ) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = SlateCard),
-        shape = RoundedCornerShape(14.dp),
+    HoviraHeroTile(
+        backgroundColor = bg,
         modifier = modifier,
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Text(text = label, color = TextMuted, fontSize = 12.sp)
-            Spacer(Modifier.height(4.dp))
-            Text(text = value, color = accent, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        }
+        Text(
+            text = label,
+            color = ink.copy(alpha = 0.78f),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = value,
+            color = ink,
+            fontSize = 28.sp,
+            fontWeight = FontWeight.Bold,
+            style = TextStyle(fontFeatureSettings = "tnum", letterSpacing = (-0.8).sp),
+        )
     }
 }
 
 @Composable
 private fun LogEntryCard(item: AccessLogItem) {
+    val p = LocalHoviraPalette.current
     val granted = item.decision.startsWith("GRANTED", ignoreCase = true)
-    val badgeColor = if (granted) Emerald else Crimson
+    val badgeColor = if (granted) p.good else p.bad
+    val sourceIcon = when (item.source.lowercase()) {
+        "admin_override" -> Icons.Rounded.AdminPanelSettings
+        "web_camera", "web_verify" -> Icons.Rounded.Computer
+        else -> Icons.Rounded.Videocam
+    }
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = SlateCard),
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+    HoviraGlassCard(radius = 18.dp) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Top,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(p.card2),
+                contentAlignment = Alignment.Center,
             ) {
-                StatusBadge(label = item.decision.uppercase(), color = badgeColor)
-                Text(
-                    text = TimeUtils.formatServerTimestamp(item.createdAt, short = true),
-                    color = TextMuted,
-                    fontSize = 11.5.sp,
+                Icon(
+                    imageVector = sourceIcon,
+                    contentDescription = null,
+                    tint = if (granted) p.good else p.bad,
+                    modifier = Modifier.size(20.dp),
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(
-                    text = TimeUtils.formatSourceLabel(item.source),
-                    color = TextPrimary,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-                val pct = (item.confidence * 100.0).roundToInt()
-                Text(
-                    text = "Face match $pct%",
-                    color = TextMuted,
-                    fontSize = 12.5.sp,
-                )
-            }
-            if (!item.detail.isNullOrBlank()) {
-                Text(text = item.detail, color = Cobalt, fontSize = 12.sp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    HoviraStatusBadge(
+                        label = item.decision.uppercase(),
+                        color = badgeColor,
+                        showDot = true,
+                    )
+                    Text(
+                        text = TimeUtils.formatServerTimestamp(item.createdAt, short = true),
+                        color = p.muted,
+                        fontSize = 11.5.sp,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = TimeUtils.formatSourceLabel(item.source),
+                        color = p.ink,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    val pct = (item.confidence * 100.0).roundToInt()
+                    Text(
+                        text = "Face match $pct%",
+                        color = p.muted,
+                        fontSize = 12.sp,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                }
+
+                if (!item.detail.isNullOrBlank()) {
+                    Text(
+                        text = item.detail,
+                        color = p.accentText,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
             }
         }
     }

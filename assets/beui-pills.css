@@ -1,0 +1,435 @@
+/* Shared segmented tab bars and rounded-xl button styles inspired by the input-modal component. */
+
+/* Top website navbar bar & segmented navigation color theme (unified across all pages) */
+header {
+  background: rgba(15, 23, 42, 0.92) !important;
+  color: #f8fafc !important;
+  border-bottom: 1px solid rgba(56, 189, 248, 0.24) !important;
+  backdrop-filter: blur(10px);
+}
+
+header h1 {
+  color: #f8fafc !important;
+}
+
+/* Segmented tab bars (header top-nav & 3-tab enrollment control) */
+nav.top-nav,
+.beui-tabs-list {
+  position: relative;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: #17171a;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+nav.top-nav {
+  background: rgba(10, 16, 14, 0.72);
+  border: 1px solid rgba(134, 239, 172, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+.beui-tabs-list.grid-2 {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.beui-tabs-list.grid-3 {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.beui-pill-slider {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 8px;
+  background: #303036;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+nav.top-nav .beui-pill-slider {
+  background: linear-gradient(135deg, #22c55e, #15803d);
+  box-shadow: 0 2px 12px rgba(34, 197, 94, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.beui-pill-slider.ready {
+  opacity: 1;
+}
+
+.beui-pill-slider.animate {
+  transition:
+    transform 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+    width 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+    height 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.16s ease;
+}
+
+nav.top-nav a.nav-btn,
+.beui-tabs-list button.beui-tab {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: none !important;
+  border-radius: 8px !important;
+  background: transparent !important;
+  color: #a1a1aa !important;
+  padding: 8px 14px !important;
+  font-size: 0.85rem !important;
+  font-weight: 500 !important;
+  box-shadow: none !important;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    color 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+nav.top-nav a.nav-btn:hover,
+.beui-tabs-list button.beui-tab:hover {
+  color: #f4f4f5 !important;
+  background: rgba(255, 255, 255, 0.04) !important;
+}
+
+nav.top-nav a.nav-btn {
+  color: #cbd5e1 !important;
+}
+
+nav.top-nav a.nav-btn.active {
+  background: linear-gradient(135deg, #22c55e, #15803d) !important;
+  color: #ffffff !important;
+  font-weight: 600 !important;
+}
+
+.beui-tabs-list button.beui-tab.active {
+  background: #303036 !important;
+  color: #ffffff !important;
+  font-weight: 600 !important;
+}
+
+nav.top-nav.has-slider a.nav-btn.active,
+.beui-tabs-list.has-slider button.beui-tab.active {
+  background: transparent !important;
+}
+
+nav.top-nav.has-slider a.nav-btn.slider-target,
+.beui-tabs-list.has-slider button.beui-tab.slider-target {
+  color: #ffffff !important;
+  font-weight: 600 !important;
+  background: transparent !important;
+}
+
+/* Action buttons across all pages: clean shadcn rounded-xl aesthetic without thick rings */
+button:not(.beui-tab),
+a.nav-btn:not(nav.top-nav a.nav-btn) {
+  border-radius: 10px !important;
+  padding: 9px 16px;
+  font-size: 0.86rem;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-shadow: none;
+  transition:
+    transform 0.18s cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 0.18s cubic-bezier(0.16, 1, 0.3, 1),
+    color 0.18s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+button:active:not(:disabled),
+a.nav-btn:active {
+  transform: scale(0.97);
+}
+
+/* Primary solid buttons — light pages use neutral-900, dark main page uses neutral-100 */
+body:not(.dark-surface) button:not(.secondary):not(.mini-btn):not(.green):not(.red):not(.beui-tab),
+body:not(.dark-surface) button.primary {
+  background: #18181b !important;
+  color: #ffffff !important;
+  border: 1px solid #18181b !important;
+}
+
+body:not(.dark-surface) button:not(.secondary):not(.mini-btn):not(.green):not(.red):not(.beui-tab):hover:not(:disabled),
+body:not(.dark-surface) button.primary:hover:not(:disabled) {
+  background: #27272a !important;
+  border-color: #27272a !important;
+}
+
+body.dark-surface button:not(.secondary):not(.mini-btn):not(.green):not(.red):not(.beui-tab),
+body.dark-surface button.primary {
+  background: #f4f4f5 !important;
+  color: #09090b !important;
+  font-weight: 600;
+  border: 1px solid #f4f4f5 !important;
+}
+
+body.dark-surface button:not(.secondary):not(.mini-btn):not(.green):not(.red):not(.beui-tab):hover:not(:disabled),
+body.dark-surface button.primary:hover:not(:disabled) {
+  background: #ffffff !important;
+}
+
+/* Secondary / outline / mini buttons */
+body:not(.dark-surface) button.secondary,
+body:not(.dark-surface) button.mini-btn,
+body:not(.dark-surface) a.nav-btn:not(nav.top-nav a.nav-btn) {
+  background: transparent !important;
+  color: #18181b !important;
+  border: 1px solid #d4d4d8 !important;
+}
+
+/* Keep buttons inside the dark slate-navy header light and readable on all pages */
+body:not(.dark-surface) header button.secondary,
+body.dark-surface header button.secondary,
+body header #btn-logout.secondary {
+  background: rgba(15, 23, 42, 0.56) !important;
+  color: #f8fafc !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+}
+
+body:not(.dark-surface) header button.secondary:hover:not(:disabled),
+body.dark-surface header button.secondary:hover:not(:disabled),
+body header #btn-logout.secondary:hover:not(:disabled) {
+  background: rgba(15, 23, 42, 0.74) !important;
+  color: #ffffff !important;
+  border-color: rgba(255, 255, 255, 0.45) !important;
+}
+
+body:not(.dark-surface) button.secondary:hover:not(:disabled),
+body:not(.dark-surface) button.mini-btn:hover:not(:disabled),
+body:not(.dark-surface) a.nav-btn:not(nav.top-nav a.nav-btn):hover {
+  background: #f4f4f5 !important;
+  border-color: #a1a1aa !important;
+}
+
+body.dark-surface button.secondary,
+body.dark-surface button.mini-btn,
+body.dark-surface a.nav-btn:not(nav.top-nav a.nav-btn) {
+  background: rgba(255, 255, 255, 0.05) !important;
+  color: #e4e4e7 !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+}
+
+body.dark-surface button.secondary:hover:not(:disabled),
+body.dark-surface button.mini-btn:hover:not(:disabled),
+body.dark-surface a.nav-btn:not(nav.top-nav a.nav-btn):hover {
+  background: rgba(255, 255, 255, 0.10) !important;
+  border-color: rgba(255, 255, 255, 0.28) !important;
+}
+
+button.mini-btn {
+  padding: 5px 12px !important;
+  font-size: 0.78rem !important;
+}
+
+/* Semantic hardware/destructive buttons — clean flat rounded-xl without thick outer rings */
+button.green {
+  background: #16a34a !important;
+  color: #ffffff !important;
+  border: 1px solid #15803d !important;
+}
+
+button.green:hover:not(:disabled) {
+  background: #15803d !important;
+}
+
+button.red {
+  background: #dc2626 !important;
+  color: #ffffff !important;
+  border: 1px solid #b91c1c !important;
+}
+
+button.red:hover:not(:disabled) {
+  background: #b91c1c !important;
+}
+
+/* Dropzone & modal-style enrollment pane helpers */
+.dropzone-card {
+  border: 2px dashed #d4d4d8;
+  border-radius: 12px;
+  padding: 22px 16px;
+  text-align: center;
+  background: #fafafa;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+  margin-top: 12px;
+}
+
+.dropzone-card.dragover {
+  border-color: #18181b;
+  background: #f4f4f5;
+}
+
+.dropzone-icon {
+  width: 44px;
+  height: 44px;
+  margin: 0 auto 10px;
+  border-radius: 9999px;
+  background: #e4e4e7;
+  color: #52525b;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tab-pane-box {
+  border: 1px solid #e4e4e7;
+  border-radius: 12px;
+  padding: 16px;
+  background: #fafafa;
+  margin-top: 12px;
+}
+
+/* Unified 6-part glassmorphism across all dark-surface pages */
+body.dark-surface header,
+body.dark-surface .panel,
+body.dark-surface .card,
+body.dark-surface .stat-box,
+body.dark-surface .person-card {
+  --mx: 50%;
+  --my: 20%;
+  --m-active: 0;
+  position: relative;
+  overflow: hidden;
+  border: none !important;
+  backdrop-filter: blur(22px) saturate(185%) brightness(1.08) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(185%) brightness(1.08) !important;
+  box-shadow:
+    0 20px 48px rgba(0, 0, 0, 0.54),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18) !important;
+}
+
+body.dark-surface header {
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: min(calc(100% - 56px), 1612px);
+  margin: 18px auto 0;
+  padding: 13px 22px;
+  border-radius: 16px;
+  background: linear-gradient(145deg, rgba(16, 22, 32, 0.40), rgba(8, 12, 18, 0.26)) !important;
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+}
+
+@media (max-width: 960px) {
+  body.dark-surface header {
+    width: calc(100% - 32px);
+    margin: 12px auto 0;
+  }
+}
+
+body.dark-surface .panel,
+body.dark-surface .card {
+  border-radius: 18px;
+  background: linear-gradient(150deg, rgba(16, 22, 28, 0.34), rgba(8, 11, 15, 0.24)) !important;
+}
+
+body.dark-surface .stat-box,
+body.dark-surface .person-card {
+  border-radius: 16px;
+  background: linear-gradient(150deg, rgba(16, 22, 28, 0.34), rgba(8, 11, 15, 0.24)) !important;
+}
+
+body.dark-surface header > *,
+body.dark-surface .panel > *,
+body.dark-surface .card > *,
+body.dark-surface .stat-box > *,
+body.dark-surface .person-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+body.dark-surface header::before,
+body.dark-surface .panel::before,
+body.dark-surface .card::before,
+body.dark-surface .stat-box::before,
+body.dark-surface .person-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.44) 0%,
+    rgba(255, 255, 255, 0.09) 42%,
+    rgba(255, 255, 255, 0.05) 68%,
+    rgba(190, 255, 140, 0.24) 100%
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 2;
+}
+
+body.dark-surface header::after,
+body.dark-surface .panel::after,
+body.dark-surface .card::after,
+body.dark-surface .stat-box::after,
+body.dark-surface .person-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(
+      420px circle at var(--mx) var(--my),
+      rgba(255, 255, 255, calc(0.11 * var(--m-active))),
+      transparent 65%
+    ),
+    linear-gradient(
+      155deg,
+      rgba(255, 255, 255, 0.13) 0%,
+      rgba(255, 255, 255, 0.02) 38%,
+      transparent 68%
+    ),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.045'/%3E%3C/svg%3E");
+}
+
+/* Recessed smoked dark glass inner wells inside raised outer cards */
+body.dark-surface input:not([type="checkbox"]):not([type="radio"]),
+body.dark-surface select,
+body.dark-surface textarea,
+body.dark-surface .dropzone-card,
+body.dark-surface .tab-pane-box,
+body.dark-surface .sample-block,
+body.dark-surface .vec-pre {
+  background: rgba(5, 8, 12, 0.54) !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+body.dark-surface th {
+  background: rgba(5, 8, 12, 0.48) !important;
+}
+
+body.dark-surface .modal-card {
+  background: rgba(10, 14, 20, 0.86) !important;
+  backdrop-filter: blur(24px) saturate(165%) brightness(1.05);
+  -webkit-backdrop-filter: blur(24px) saturate(165%) brightness(1.05);
+  border-color: rgba(255, 255, 255, 0.22);
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import math
 import os
 import secrets
 import sqlite3
@@ -24,6 +25,7 @@ from config import (
     DEFAULT_MAX_PROXIMITY_M,
     DEFAULT_PATH_LOSS_N,
     DEFAULT_PROXIMITY_TTL_SEC,
+    DEFAULT_PROXIMITY_WINDOW_SEC,
     DEFAULT_SIMILARITY_THRESHOLD,
     DEFAULT_TX_POWER_1M,
     DEFAULT_UNLOCK_DURATION_MS,
@@ -80,6 +82,16 @@ def _generate_ble_secret() -> str:
     return secrets.token_hex(16)
 
 
+def _clamp_finite(value, caster, lo, hi, field_name: str):
+    """Cast value to a finite number and clamp within [lo, hi]."""
+    if isinstance(value, bool):
+        raise ValueError(f"{field_name} must be a number.")
+    num = caster(value)
+    if not math.isfinite(float(num)):
+        raise ValueError(f"{field_name} must be a finite number.")
+    return max(lo, min(hi, num))
+
+
 class GateDB:
     """SQLite database wrapper for face enrollment, BLE proximity credentials, and access auditing."""
 
@@ -87,11 +99,25 @@ class GateDB:
         self.db_path = db_path
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
+        self._closed = False
         self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA foreign_keys = ON;")
         self._conn.execute("PRAGMA journal_mode = WAL;")
         self._init_schema()
+
+    def close(self) -> None:
+        """Close the underlying SQLite connection safely and idempotently."""
+        with self._lock:
+            if not self._closed:
+                self._conn.close()
+                self._closed = True
+
+    def __enter__(self) -> GateDB:
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        self.close()
 
     def _init_schema(self) -> None:
         with self._lock:
@@ -143,6 +169,7 @@ class GateDB:
                 "ble_strict_dynamic": "true" if DEFAULT_BLE_STRICT_DYNAMIC else "false",
                 "max_proximity_m": str(DEFAULT_MAX_PROXIMITY_M),
                 "proximity_ttl_sec": str(DEFAULT_PROXIMITY_TTL_SEC),
+                "proximity_window_sec": str(DEFAULT_PROXIMITY_WINDOW_SEC),
                 "path_loss_n": str(DEFAULT_PATH_LOSS_N),
                 "face_distance_required": "true" if DEFAULT_FACE_DISTANCE_REQUIRED else "false",
                 "max_face_distance_m": str(DEFAULT_MAX_FACE_DISTANCE_M),
@@ -150,6 +177,27 @@ class GateDB:
             }
             for key, value in defaults.items():
                 self._ensure_default_setting(key, value)
+
+            migrated = self._conn.execute(
+                "SELECT value FROM settings WHERE key = 'two_step_v1_migrated'"
+            ).fetchone()
+            if migrated is None:
+                self._conn.execute(
+                    "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
+                    ("ble_required", "true" if DEFAULT_BLE_REQUIRED else "false"),
+                )
+                self._conn.execute(
+                    "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
+                    ("unlock_duration_ms", str(DEFAULT_UNLOCK_DURATION_MS)),
+                )
+                self._conn.execute(
+                    "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
+                    ("proximity_window_sec", str(DEFAULT_PROXIMITY_WINDOW_SEC)),
+                )
+                self._conn.execute(
+                    "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
+                    ("two_step_v1_migrated", "true"),
+                )
 
             user_cols = {
                 row["name"]
@@ -217,10 +265,11 @@ class GateDB:
         return {
             "similarity_threshold": float(raw.get("similarity_threshold", DEFAULT_SIMILARITY_THRESHOLD)),
             "unlock_duration_ms": int(raw.get("unlock_duration_ms", DEFAULT_UNLOCK_DURATION_MS)),
-            "ble_required": raw.get("ble_required", "false").lower() == "true",
+            "ble_required": raw.get("ble_required", "true" if DEFAULT_BLE_REQUIRED else "false").lower() == "true",
             "ble_strict_dynamic": raw.get("ble_strict_dynamic", "false").lower() == "true",
             "max_proximity_m": float(raw.get("max_proximity_m", DEFAULT_MAX_PROXIMITY_M)),
             "proximity_ttl_sec": float(raw.get("proximity_ttl_sec", DEFAULT_PROXIMITY_TTL_SEC)),
+            "proximity_window_sec": float(raw.get("proximity_window_sec", DEFAULT_PROXIMITY_WINDOW_SEC)),
             "path_loss_n": float(raw.get("path_loss_n", DEFAULT_PATH_LOSS_N)),
             "face_distance_required": raw.get("face_distance_required", "false").lower() == "true",
             "max_face_distance_m": float(raw.get("max_face_distance_m", DEFAULT_MAX_FACE_DISTANCE_M)),
@@ -235,6 +284,7 @@ class GateDB:
         ble_strict_dynamic: bool | None = None,
         max_proximity_m: float | None = None,
         proximity_ttl_sec: float | None = None,
+        proximity_window_sec: float | None = None,
         path_loss_n: float | None = None,
         face_distance_required: bool | None = None,
         max_face_distance_m: float | None = None,
@@ -245,6 +295,7 @@ class GateDB:
             ("unlock_duration_ms", unlock_duration_ms, int, 1000, 15000, "{}"),
             ("max_proximity_m", max_proximity_m, float, 0.3, 15.0, "{:.2f}"),
             ("proximity_ttl_sec", proximity_ttl_sec, float, 1.5, 60.0, "{:.1f}"),
+            ("proximity_window_sec", proximity_window_sec, float, 5.0, 120.0, "{:.1f}"),
             ("path_loss_n", path_loss_n, float, 1.5, 4.5, "{:.2f}"),
             ("max_face_distance_m", max_face_distance_m, float, 0.4, 8.0, "{:.2f}"),
             ("camera_focal_px", camera_focal_px, float, 0.0, 4000.0, "{:.1f}"),
@@ -257,7 +308,7 @@ class GateDB:
         with self._lock:
             for key, val, caster, lo, hi, fmt in numeric_specs:
                 if val is not None:
-                    clamped = max(lo, min(hi, caster(val)))
+                    clamped = _clamp_finite(val, caster, lo, hi, key)
                     self._conn.execute(
                         "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
                         (key, fmt.format(clamped)),
@@ -285,7 +336,10 @@ class GateDB:
             raise ValueError("User name cannot be empty.")
         clean_role = role.strip() or "Resident"
         clean_mac = ble_mac.strip().upper() if ble_mac and ble_mac.strip() else None
-        vec_bytes = np.asarray(embedding, dtype=np.float32).reshape(-1).tobytes()
+        vec_arr = np.asarray(embedding, dtype=np.float32).reshape(-1)
+        if vec_arr.size == 0 or not np.all(np.isfinite(vec_arr)):
+            raise ValueError("Embedding must be a non-empty finite float32 vector.")
+        vec_bytes = vec_arr.tobytes()
         photo_blob = sqlite3.Binary(photo_jpeg) if photo_jpeg is not None else None
         now = _utc_now_iso()
 
@@ -396,7 +450,7 @@ class GateDB:
                 updates.append("ble_mac = ?")
                 params.append(clean_mac)
             if tx_power_1m is not None:
-                clamped_tx = max(-95.0, min(-25.0, float(tx_power_1m)))
+                clamped_tx = _clamp_finite(tx_power_1m, float, -95.0, -25.0, "tx_power_1m")
                 updates.append("tx_power_1m = ?")
                 params.append(round(clamped_tx, 1))
             if rotate_credentials:
@@ -445,6 +499,16 @@ class GateDB:
                 return None
             return bytes(row["photo_jpeg"])
 
+    @staticmethod
+    def _decode_embedding_blob(raw_blob: bytes | memoryview | None) -> np.ndarray | None:
+        raw = bytes(raw_blob) if raw_blob is not None else b""
+        if not raw or len(raw) % 4 != 0:
+            return None
+        vec = np.frombuffer(raw, dtype=np.float32).reshape(-1)
+        if vec.size == 0 or not np.all(np.isfinite(vec)):
+            return None
+        return vec
+
     def get_user_embeddings(self, user_id: int) -> dict | None:
         user = self.get_user(user_id)
         if user is None:
@@ -461,7 +525,20 @@ class GateDB:
             ).fetchall()
         samples = []
         for row in rows:
-            vec = np.frombuffer(row["embedding"], dtype=np.float32).reshape(-1)
+            vec = self._decode_embedding_blob(row["embedding"])
+            if vec is None:
+                samples.append(
+                    {
+                        "id": int(row["id"]),
+                        "sample_label": row["sample_label"],
+                        "created_at": row["created_at"],
+                        "dimensions": 0,
+                        "l2_norm": 0.0,
+                        "vector": [],
+                        "corrupt": True,
+                    }
+                )
+                continue
             samples.append(
                 {
                     "id": int(row["id"]),
@@ -501,14 +578,16 @@ class GateDB:
             ).fetchall()
         gallery: list[GalleryEntry] = []
         for row in rows:
-            vec = np.frombuffer(row["embedding"], dtype=np.float32).reshape(1, -1).copy()
+            vec = self._decode_embedding_blob(row["embedding"])
+            if vec is None:
+                continue
             gallery.append(
                 GalleryEntry(
                     user_id=int(row["user_id"]),
                     name=row["name"],
                     role=row["role"],
                     ble_mac=row["ble_mac"],
-                    embedding=vec,
+                    embedding=vec.reshape(1, -1).copy(),
                 )
             )
         return gallery
@@ -545,18 +624,44 @@ class GateDB:
             "created_at": now,
         }
 
-    def list_logs(self, limit: int = 30) -> list[dict]:
-        safe_limit = max(1, min(200, int(limit)))
+    def list_logs(
+        self,
+        limit: int = 30,
+        decision: str | None = None,
+        source: str | None = None,
+        search: str | None = None,
+    ) -> list[dict]:
+        safe_limit = max(1, min(500, int(limit)))
+        clauses: list[str] = []
+        params: list[object] = []
+
+        clean_dec = (decision or "").strip().upper()
+        if clean_dec and clean_dec != "ALL":
+            clauses.append("UPPER(decision) = ?")
+            params.append(clean_dec)
+
+        clean_src = (source or "").strip().lower()
+        if clean_src and clean_src != "all":
+            clauses.append("LOWER(source) = ?")
+            params.append(clean_src)
+
+        clean_q = (search or "").strip().lower()
+        if clean_q:
+            like = f"%{clean_q}%"
+            clauses.append("(LOWER(detected_name) LIKE ? OR LOWER(detail) LIKE ? OR LOWER(source) LIKE ?)")
+            params.extend([like, like, like])
+
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        sql = f"""
+            SELECT id, user_id, detected_name, confidence, source, decision, detail, created_at
+            FROM access_logs
+            {where_sql}
+            ORDER BY id DESC
+            LIMIT ?
+        """
+        params.append(safe_limit)
         with self._lock:
-            rows = self._conn.execute(
-                """
-                SELECT id, user_id, detected_name, confidence, source, decision, detail, created_at
-                FROM access_logs
-                ORDER BY id DESC
-                LIMIT ?
-                """,
-                (safe_limit,),
-            ).fetchall()
+            rows = self._conn.execute(sql, tuple(params)).fetchall()
             return [dict(r) for r in rows]
 
     def list_user_logs(self, user_id: int, limit: int = 40) -> dict:

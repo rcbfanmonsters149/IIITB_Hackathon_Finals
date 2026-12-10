@@ -21,7 +21,7 @@ object TimeUtils {
 
     fun formatSourceLabel(source: String): String = when (source.lowercase()) {
         "usb_camera" -> "UNO Q Camera"
-        "web_verify" -> "Web Camera"
+        "web_camera", "web_verify" -> "Web Camera"
         "admin_override" -> "Admin Override"
         else -> source.ifBlank { "Gate" }
     }

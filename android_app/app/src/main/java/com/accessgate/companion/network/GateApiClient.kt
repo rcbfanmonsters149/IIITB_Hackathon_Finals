@@ -48,7 +48,29 @@ class GateApiClient(private val credentialStore: CredentialStore) {
         tmf.trustManagers.filterIsInstance<X509TrustManager>().first()
     }
 
-    private fun buildClientForBaseUrl(baseUrl: String): OkHttpClient {
+    private val baseClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
+            .writeTimeout(6, TimeUnit.SECONDS)
+            .build()
+    }
+
+    @Volatile
+    private var cachedBaseUrl: String? = null
+
+    @Volatile
+    private var cachedClient: OkHttpClient? = null
+
+    fun evictConnections() {
+        baseClient.connectionPool.evictAll()
+    }
+
+    @Synchronized
+    private fun clientForBaseUrl(baseUrl: String): OkHttpClient {
+        if (cachedBaseUrl == baseUrl && cachedClient != null) {
+            return cachedClient!!
+        }
         val parsed = baseUrl.toHttpUrlOrNull()
         val host = parsed?.host ?: ""
         val hostKey = if (parsed != null) "${parsed.host}:${parsed.port}" else ""
@@ -96,13 +118,13 @@ class GateApiClient(private val credentialStore: CredentialStore) {
             }
         }
 
-        return OkHttpClient.Builder()
-            .connectTimeout(4, TimeUnit.SECONDS)
-            .readTimeout(6, TimeUnit.SECONDS)
-            .writeTimeout(6, TimeUnit.SECONDS)
+        val client = baseClient.newBuilder()
             .sslSocketFactory(sslContext.socketFactory, tofuTrustManager)
             .hostnameVerifier(scopedVerifier)
             .build()
+        cachedBaseUrl = baseUrl
+        cachedClient = client
+        return client
     }
 
     suspend fun fetchProfile(pairing: PairingPayload): ApiResult<PhoneProfileResponse> =
@@ -176,7 +198,7 @@ class GateApiClient(private val credentialStore: CredentialStore) {
         decode: (ByteArray) -> T,
     ): ApiResult<T> {
         return try {
-            val client = buildClientForBaseUrl(baseUrl)
+            val client = clientForBaseUrl(baseUrl)
             client.newCall(req).execute().use { resp ->
                 val rawBytes = resp.body?.bytes() ?: ByteArray(0)
                 if (resp.isSuccessful) {

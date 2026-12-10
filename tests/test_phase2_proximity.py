@@ -6,8 +6,10 @@ import hashlib
 import hmac
 import importlib
 import json
+import math
 import sqlite3
 import sys
+import threading
 import time
 import types
 from pathlib import Path
@@ -378,11 +380,11 @@ def test_fastapi_phase2_endpoints_with_mocked_arduino_bridge(tmp_path: Path, mon
         ),
     )
 
-    # Without phone signal -> DENIED with PHONE_NOT_DETECTED
+    # Step 1 face match starts 30s WAIT_PROXIMITY window (never unlocks on face alone)
     v1 = client.post("/api/verify-image", json={"image_base64": "ZmFrZQ=="})
     assert v1.status_code == 200
-    assert v1.json()["decision"] == "DENIED"
-    assert v1.json()["reason"] == "PHONE_NOT_DETECTED"
+    assert v1.json()["decision"] == "WAIT_PROXIMITY"
+    assert v1.json()["pending_verification"]["active"] is True
 
     # Phone requests challenge using HMAC(ble_secret, f"challenge:{uid}:{ts}")
     ts = int(time.time())
@@ -395,7 +397,7 @@ def test_fastapi_phase2_endpoints_with_mocked_arduino_bridge(tmp_path: Path, mon
     assert ch.status_code == 200
     nonce_hex = ch.json()["nonce_hex"]
 
-    # Host BLE scanner posts stranger -> rejected, then posts Ananya's challenge -> authorized at 1.0m
+    # Host BLE scanner posts stranger -> rejected, then posts Ananya's challenge -> authorized at 1.0m & unlocks!
     stranger = client.post(
         "/api/ble/sighting",
         headers={"X-BLE-Bridge-Secret": "test-bridge-secret-123456"},
@@ -416,12 +418,8 @@ def test_fastapi_phase2_endpoints_with_mocked_arduino_bridge(tmp_path: Path, mon
     assert valid_ble.status_code == 200
     assert valid_ble.json()["authorized"] is True
     assert valid_ble.json()["distance_m"] == pytest.approx(1.0)
-
-    # Now verify-image succeeds -> GRANTED!
-    v2 = client.post("/api/verify-image", json={"image_base64": "ZmFrZQ=="})
-    assert v2.status_code == 200
-    assert v2.json()["decision"] == "GRANTED"
-    assert v2.json()["ble_distance_m"] == pytest.approx(1.0)
+    assert valid_ble.json()["pending_outcome"]["unlocked"] is True
+    assert valid_ble.json()["pending_outcome"]["log"]["decision"] == "GRANTED"
 
     # Health shows online scanner + authorized device
     health = client.get("/api/health").json()
@@ -696,3 +694,365 @@ def test_fastapi_phase_a_pairing_qr_and_phone_endpoints(tmp_path: Path, monkeypa
         ).status_code
         == 403
     )
+
+
+def test_face_engine_empty_base64_and_corrupt_embedding_guards():
+    import config as cfg
+
+    for bad in ("", "   ", "data:image/jpeg;base64,", "data:image/png;base64,   "):
+        with pytest.raises(ValueError):
+            FaceEngine.decode_base64_image(bad)
+
+    engine = FaceEngine(cfg.YUNET_MODEL_PATH, cfg.SFACE_MODEL_PATH)
+    from db import GalleryEntry
+
+    good = GalleryEntry(
+        user_id=1,
+        name="Valid",
+        role="Resident",
+        ble_mac=None,
+        embedding=_dummy_embedding(0.25),
+    )
+    wrong_dim = GalleryEntry(
+        user_id=2,
+        name="WrongDim",
+        role="Resident",
+        ble_mac=None,
+        embedding=np.ones((1, 64), dtype=np.float32),
+    )
+    nan_vec = GalleryEntry(
+        user_id=3,
+        name="NaNVec",
+        role="Resident",
+        ble_mac=None,
+        embedding=np.full((1, 128), np.nan, dtype=np.float32),
+    )
+    score, matched = engine._match_gallery(_dummy_embedding(0.25), [wrong_dim, nan_vec, good])
+    assert matched is good
+    assert score == pytest.approx(1.0, abs=1e-4)
+
+
+def test_db_finite_guards_corrupt_blob_and_close(tmp_path: Path):
+    db_file = tmp_path / "guards.db"
+    with GateDB(db_file) as db:
+        user = db.enroll_user_sample("GuardUser", _dummy_embedding(0.2))
+        for bad in (float("nan"), float("inf"), float("-inf"), True):
+            with pytest.raises(ValueError):
+                db.update_settings(similarity_threshold=bad)
+            with pytest.raises(ValueError):
+                db.update_user_ble(user["id"], tx_power_1m=bad)
+
+        # Insert truncated blob and verify gallery + embeddings endpoint survive cleanly
+        db._conn.execute(
+            "INSERT INTO face_embeddings (user_id, embedding, sample_label, created_at) VALUES (?, ?, ?, ?)",
+            (user["id"], b"\x01\x02\x03", "corrupt", "2026-01-01T00:00:00+00:00"),
+        )
+        db._conn.commit()
+        gallery = db.load_active_gallery()
+        assert len(gallery) == 1
+        emb = db.get_user_embeddings(user["id"])
+        assert emb is not None
+        assert len(emb["embeddings"]) == 2
+        assert emb["embeddings"][1]["corrupt"] is True
+    db.close()  # Idempotent second close
+
+
+def test_proximity_rejects_non_finite_rssi_and_corrupt_secret(tmp_path: Path):
+    from db import BleCredential
+    from proximity import verify_rotating_ble_payload
+
+    with GateDB(tmp_path / "prox_nan.db") as db:
+        alice = db.enroll_user_sample("Alice", _dummy_embedding(0.2), ble_mac="11:22:33:44:55:66")
+        pm = ProximityManager(credentials=db.load_ble_credentials())
+
+        for bad_rssi in (float("nan"), float("inf"), float("-inf"), "NaN", "inf", True):
+            res = pm.process_sighting(rssi=bad_rssi, address="11:22:33:44:55:66")
+            assert res["accepted"] is False
+            assert res["authorized"] is False
+            assert res["reason"] == "INVALID_RSSI"
+
+        with pytest.raises(ValueError):
+            calculate_ble_distance_m(float("nan"))
+        with pytest.raises(ValueError):
+            pm.issue_challenge(alice["id"], ttl_sec=float("nan"))
+        with pytest.raises(ValueError):
+            pm.start_calibration(alice["id"], duration_sec=float("inf"))
+
+    # Corrupt non-hex secret must not raise unhandled ValueError during verification
+    bad_cred = BleCredential(
+        user_id=9,
+        name="BadHex",
+        role="Resident",
+        ble_mac=None,
+        ble_token=None,
+        ble_secret="not-valid-hex!",
+        tx_power_1m=-59.0,
+    )
+    payload = compute_rotating_ble_token(9, "00" * 16, int(time.time() // 30))
+    assert verify_rotating_ble_payload(payload, {9: bad_cred}) is None
+
+
+def test_camera_worker_pause_race_guard(monkeypatch):
+    import camera_worker as cw_mod
+
+    worker = CameraWorker(
+        engine=None,  # type: ignore[arg-type]
+        get_gallery_fn=lambda: [],
+        get_settings_fn=lambda: {"similarity_threshold": 0.38},
+        on_access_decision_fn=lambda *_args: None,
+    )
+    paused_during_open = threading.Event()
+    released = threading.Event()
+    read_called = threading.Event()
+
+    class FakeCapture:
+        def isOpened(self):
+            return True
+
+        def read(self):
+            read_called.set()
+            return False, None
+
+        def release(self):
+            released.set()
+
+    monkeypatch.setattr(cw_mod, "discover_usb_camera_device", lambda: ("/dev/video0", "FakeCam"))
+
+    def fake_open(_dev):
+        worker.set_enabled(False)
+        paused_during_open.set()
+        return FakeCapture()
+
+    monkeypatch.setattr(worker, "_open_camera", fake_open)
+    worker.start()
+    try:
+        assert paused_during_open.wait(timeout=2.0)
+        assert released.wait(timeout=2.0)
+        assert not read_called.is_set()
+        st = worker.get_status()
+        assert st["camera_enabled"] is False
+        assert st["camera_connected"] is False
+        assert st["camera_name"] == "Paused"
+    finally:
+        worker.stop()
+
+
+def test_fastapi_input_validation_and_no_500s(tmp_path: Path, monkeypatch):
+    main_mod = _setup_mocked_main(tmp_path, monkeypatch)
+    try:
+        client = TestClient(main_mod.ui.app, raise_server_exceptions=False)
+        token = client.post("/api/auth/login", json={"pin": "4321"}).json()["token"]
+        hdrs = {"X-Admin-Token": token}
+        u = main_mod.db.enroll_user_sample("ValidUser", _dummy_embedding(0.2), ble_mac="11:22:33:44:55:66")
+        main_mod.refresh_gallery()
+
+        # Malformed / non-object JSON must return 400 (not 500)
+        assert client.post("/api/auth/login", content=b"{bad", headers={"Content-Type": "application/json"}).status_code == 400
+        assert client.post("/api/auth/login", json=[1, 2]).status_code == 400
+        assert client.post("/api/verify-image", content=b"", headers={"Content-Type": "application/json"}).status_code == 400
+
+        # Empty data-URI must return 400 (not cv2.error 500)
+        assert client.post("/api/verify-image", json={"image_base64": "data:image/jpeg;base64,"}).status_code == 400
+        assert (
+            client.post(
+                "/api/enroll",
+                headers=hdrs,
+                json={"name": "Bob", "image_base64": "data:image/jpeg;base64,"},
+            ).status_code
+            == 400
+        )
+
+        # Invalid field types must return 400 (not 500)
+        assert client.post("/api/settings", headers=hdrs, json={"similarity_threshold": "bad"}).status_code == 400
+        assert client.post("/api/settings", headers=hdrs, json={"similarity_threshold": "NaN"}).status_code == 400
+        assert client.post(f"/api/users/{u['id']}/ble", headers=hdrs, json={"tx_power_1m": "abc"}).status_code == 400
+        assert client.post(f"/api/users/{u['id']}/ble/calibrate", headers=hdrs, json={"duration_sec": "abc"}).status_code == 400
+        assert client.post(f"/api/users/{u['id']}/ble/calibrate", headers=hdrs, json={"duration_sec": "NaN"}).status_code == 400
+
+        # Non-finite RSSI must be rejected without poisoning /api/health or /api/phone/status
+        nan_ble = client.post(
+            "/api/ble/sighting",
+            headers={"X-BLE-Bridge-Secret": "test-bridge-secret-123456"},
+            json={"rssi": "NaN", "address": "11:22:33:44:55:66"},
+        )
+        assert nan_ble.status_code == 200
+        assert nan_ble.json()["accepted"] is False
+        assert nan_ble.json()["reason"] == "INVALID_RSSI"
+        assert client.get("/api/health").status_code == 200
+    finally:
+        main_mod.db.close()
+
+
+def test_fastapi_unlock_duration_and_android_countdown_contract(tmp_path: Path, monkeypatch):
+    main_mod = _setup_mocked_main(tmp_path, monkeypatch)
+    try:
+        bridge_calls: list[tuple[str, tuple]] = []
+        monkeypatch.setattr(main_mod.Bridge, "call", lambda m, *a: bridge_calls.append((m, a)) or "OK")
+
+        client = TestClient(main_mod.ui.app, raise_server_exceptions=False)
+        hdrs = {"X-Admin-Token": client.post("/api/auth/login", json={"pin": "4321"}).json()["token"]}
+        u = main_mod.db.enroll_user_sample("Ananya", _dummy_embedding(0.35))
+        main_mod.refresh_gallery()
+
+        s_res = client.post("/api/settings", headers=hdrs, json={"unlock_duration_ms": 12000})
+        assert s_res.status_code == 200
+        assert s_res.json()["settings"]["unlock_duration_ms"] == 12000
+
+        bridge_calls.clear()
+        unlock_res = client.post("/api/door/unlock", headers=hdrs)
+        assert unlock_res.status_code == 200
+        unlock_args = [a for m, a in bridge_calls if m == "unlock_door"]
+        assert len(unlock_args) == 1
+        _uname, total_ms = unlock_args[0]
+        assert total_ms >= 16000  # intro (~4635ms) + 12000ms + 400ms
+
+        ts = int(time.time())
+        sig = hmac.new(
+            bytes.fromhex(u["ble_secret"]),
+            f"GET:/api/phone/status:{ts}".encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+        st = client.get(
+            "/api/phone/status",
+            headers={
+                "X-Phone-User-Id": str(u["id"]),
+                "X-Phone-Timestamp": str(ts),
+                "X-Phone-Signature": sig,
+            },
+        )
+        assert st.status_code == 200
+        dc = st.json()["door_countdown"]
+        assert dc["active"] is True
+        assert dc["phase"] in ("ANIMATING", "COUNTDOWN", "CLOSING")
+        assert dc["total_ms"] == total_ms
+        assert dc["remaining_ms"] > 0
+        assert dc["countdown_remaining_sec"] == 12
+        assert dc["name"] == "Admin"
+    finally:
+        main_mod.db.close()
+
+
+def test_fastapi_admin_login_rate_limiter(tmp_path: Path, monkeypatch):
+    main_mod = _setup_mocked_main(tmp_path, monkeypatch)
+    try:
+        client = TestClient(main_mod.ui.app, raise_server_exceptions=False)
+        for _ in range(5):
+            r = client.post("/api/auth/login", json={"pin": "0000"})
+            assert r.status_code == 401
+        r_blocked = client.post("/api/auth/login", json={"pin": "4321"})
+        assert r_blocked.status_code == 429
+    finally:
+        main_mod.mpu_leds.stop()
+        main_mod.db.close()
+
+
+def test_default_10s_countdown_standby_blue_blink_and_deny_countdown(tmp_path: Path, monkeypatch):
+    main_mod = _setup_mocked_main(tmp_path, monkeypatch)
+    try:
+        bridge_calls: list[tuple[str, tuple]] = []
+        monkeypatch.setattr(main_mod.Bridge, "call", lambda m, *a: bridge_calls.append((m, a)) or "OK")
+
+        client = TestClient(main_mod.ui.app, raise_server_exceptions=False)
+        health = client.get("/api/health").json()
+        assert health["settings"]["unlock_duration_ms"] == 5000
+        assert health["deny_countdown"]["active"] is False
+
+        # Standby Blue LED alternates (0,0,1) <-> (0,0,0) when LOCKED
+        main_mod.mpu_leds.set_standby()
+        assert main_mod.mpu_leds._last_written_rgb == (0, 0, 1)
+        main_mod.mpu_leds._standby_blink_on = False
+        main_mod.mpu_leds._write_rgb(0, 0, 0)
+        assert main_mod.mpu_leds._last_written_rgb == (0, 0, 0)
+
+        # Unrecognized face -> DENIED holds Red LED (1,0,0), plays momentary intro, then 10s countdown
+        monkeypatch.setattr(
+            main_mod.engine,
+            "decode_base64_image",
+            lambda _b64: np.zeros((100, 100, 3), dtype=np.uint8),
+        )
+        monkeypatch.setattr(
+            main_mod.engine,
+            "recognize_frame",
+            lambda *_a, **_kw: (
+                [DetectionMatch("Unknown", None, None, None, 0.12, 0.91, (0, 0, 40, 40), granted=False)],
+                np.zeros((100, 100, 3), dtype=np.uint8),
+            ),
+        )
+        res = client.post("/api/verify-image", json={"image_base64": "ZmFrZQ=="})
+        assert res.status_code == 200
+        body = res.json()
+        assert body["decision"] == "DENIED"
+        assert ("deny_access", ()) in bridge_calls
+        assert main_mod.mpu_leds.get_state() == "DENIED"
+        assert main_mod.mpu_leds._last_written_rgb == (1, 0, 0)
+
+        dc_deny = body["countdown"]
+        assert dc_deny["active"] is True
+        assert dc_deny["phase"] == "ANIMATING"
+        assert dc_deny["countdown_remaining_sec"] == 10
+        assert dc_deny["total_ms"] == 14000
+
+        # Check /api/health reports deny_countdown while Android door_countdown stays inactive
+        h_deny = client.get("/api/health").json()
+        assert h_deny["deny_countdown"]["active"] is True
+        assert h_deny["deny_countdown"]["countdown_remaining_sec"] == 10
+        assert h_deny["door_countdown"]["active"] is False
+
+        # Simulated progression past momentary intro (3.7s) -> COUNTDOWN phase with Red still ON
+        main_mod.mpu_leds._active_started_mono -= 3.7
+        dc_mid = main_mod.mpu_leds.get_deny_countdown_info()
+        assert dc_mid["active"] is True
+        assert dc_mid["phase"] == "COUNTDOWN"
+        assert dc_mid["countdown_remaining_sec"] == 10
+        assert main_mod.mpu_leds._last_written_rgb == (1, 0, 0)
+
+        # Manual unlock defaults to 5s countdown
+        hdrs = {"X-Admin-Token": client.post("/api/auth/login", json={"pin": "4321"}).json()["token"]}
+        bridge_calls.clear()
+        unl = client.post("/api/door/unlock", headers=hdrs).json()
+        assert unl["countdown"]["countdown_remaining_sec"] == 5
+        assert main_mod.mpu_leds._last_written_rgb == (0, 1, 0)
+    finally:
+        main_mod.mpu_leds.stop()
+        main_mod.db.close()
+
+
+def test_camera_worker_skips_retrigger_while_denied_or_unlocked():
+    decisions: list[tuple[str, dict | None]] = []
+    settings = {
+        "similarity_threshold": 0.38,
+        "ble_required": False,
+        "face_distance_required": False,
+    }
+    state = {"val": "LOCKED"}
+    worker = CameraWorker(
+        engine=None,  # type: ignore[arg-type]
+        get_gallery_fn=lambda: [],
+        get_settings_fn=lambda: settings,
+        on_access_decision_fn=lambda _m, src, ev: decisions.append((src, ev)),
+        get_gate_state_fn=lambda: state["val"],
+    )
+    unknown = DetectionMatch(
+        name="Unknown",
+        user_id=None,
+        role=None,
+        ble_mac=None,
+        confidence=0.15,
+        det_score=0.90,
+        box=(10, 10, 80, 80),
+        granted=False,
+    )
+    worker._process_matches([unknown], settings=settings)
+    assert len(decisions) == 1
+
+    # While active DENIED or UNLOCKED countdown is running, continuous camera frames don't retrigger
+    worker._last_deny_ts = 0.0
+    state["val"] = "DENIED"
+    worker._process_matches([unknown], settings=settings)
+    state["val"] = "UNLOCKED"
+    worker._process_matches([unknown], settings=settings)
+    assert len(decisions) == 1
+
+    state["val"] = "LOCKED"
+    worker._process_matches([unknown], settings=settings)
+    assert len(decisions) == 2

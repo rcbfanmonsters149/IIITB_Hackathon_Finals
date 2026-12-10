@@ -6,6 +6,7 @@ import com.accessgate.companion.data.PhoneLogsResponse
 import com.accessgate.companion.data.PhoneProfileResponse
 import com.accessgate.companion.data.PhoneStatusResponse
 import com.accessgate.companion.security.GateCrypto
+import com.accessgate.companion.ui.TimeUtils
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -154,11 +155,52 @@ class GateCryptoAndProtocolTest {
                 "max_proximity_m": 1.5,
                 "reason": "OK"
               },
-              "door_countdown": {"active": false, "phase": "locked", "remaining_ms": 0, "total_ms": 0}
+              "door_countdown": {
+                "active": false,
+                "phase": "LOCKED",
+                "intro_remaining_ms": 0,
+                "countdown_remaining_sec": 0,
+                "remaining_ms": 0,
+                "total_ms": 0,
+                "name": null
+              }
             }
         """.trimIndent()
         val st = GateJson.decodeFromString(PhoneStatusResponse.serializer(), statusJson)
         assertTrue(st.proximity.inRange)
         assertFalse(st.doorCountdown.active)
+
+        val activeStatusJson = """
+            {
+              "user_id": 1,
+              "name": "Ananya",
+              "ble_required": true,
+              "ble_strict_dynamic": true,
+              "unlock_duration_ms": 12000,
+              "proximity": {"registered": true, "detected": true, "fresh": true, "in_range": true, "reason": "OK"},
+              "door_countdown": {
+                "active": true,
+                "phase": "ANIMATING",
+                "intro_remaining_ms": 2800,
+                "countdown_remaining_sec": 12,
+                "remaining_ms": 15200,
+                "total_ms": 17035,
+                "name": "Ananya"
+              }
+            }
+        """.trimIndent()
+        val activeSt = GateJson.decodeFromString(PhoneStatusResponse.serializer(), activeStatusJson)
+        assertTrue(activeSt.doorCountdown.active)
+        assertEquals(15200L, activeSt.doorCountdown.remainingMs)
+        assertEquals(12, activeSt.doorCountdown.countdownRemainingSec)
+        assertEquals("Ananya", activeSt.doorCountdown.name)
+    }
+
+    @Test
+    fun sourceLabelsMatchPythonBackendValues() {
+        assertEquals("UNO Q Camera", TimeUtils.formatSourceLabel("usb_camera"))
+        assertEquals("Web Camera", TimeUtils.formatSourceLabel("web_camera"))
+        assertEquals("Web Camera", TimeUtils.formatSourceLabel("web_verify"))
+        assertEquals("Admin Override", TimeUtils.formatSourceLabel("admin_override"))
     }
 }

@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,35 +18,34 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.BluetoothDisabled
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiOff
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -54,15 +54,16 @@ import androidx.fragment.app.FragmentActivity
 import com.accessgate.companion.ble.BleAdvertiserManager
 import com.accessgate.companion.ble.BleBroadcastStatus
 import com.accessgate.companion.security.BiometricGateAuthenticator
-import com.accessgate.companion.ui.theme.Amber
-import com.accessgate.companion.ui.theme.Cobalt
-import com.accessgate.companion.ui.theme.Crimson
-import com.accessgate.companion.ui.theme.Emerald
-import com.accessgate.companion.ui.theme.SlateBg
-import com.accessgate.companion.ui.theme.SlateBorder
-import com.accessgate.companion.ui.theme.SlateCard
-import com.accessgate.companion.ui.theme.TextMuted
-import com.accessgate.companion.ui.theme.TextPrimary
+import com.accessgate.companion.ui.components.HoviraButtonStyle
+import com.accessgate.companion.ui.components.HoviraExtraRow
+import com.accessgate.companion.ui.components.HoviraGlassCard
+import com.accessgate.companion.ui.components.HoviraHeroTile
+import com.accessgate.companion.ui.components.HoviraMiniTile
+import com.accessgate.companion.ui.components.HoviraPillButton
+import com.accessgate.companion.ui.components.HoviraStatusBadge
+import com.accessgate.companion.ui.components.HoviraSwitch
+import com.accessgate.companion.ui.components.HoviraTileFoot
+import com.accessgate.companion.ui.theme.LocalHoviraPalette
 import java.util.Locale
 
 private tailrec fun Context.findFragmentActivity(): FragmentActivity? = when (this) {
@@ -80,6 +81,7 @@ fun GateKeyScreen(
     onBiometricError: (String) -> Unit,
 ) {
     val pairing = uiState.pairing ?: return
+    val p = LocalHoviraPalette.current
     val context = LocalContext.current
     val activity = remember(context) { context.findFragmentActivity() }
 
@@ -122,391 +124,530 @@ fun GateKeyScreen(
     val live = uiState.liveStatus
     val prox = live?.proximity
     val unlocked = uiState.doorUnlockedConfirmed || (live?.doorCountdown?.active == true)
+    val isActive = uiState.isBroadcasting
+    val isBleError = uiState.bleStatus is BleBroadcastStatus.Error
+
+    val progress = if (isActive && uiState.countdownTotalMs > 0L) {
+        (uiState.remainingMs.toFloat() / uiState.countdownTotalMs.toFloat()).coerceIn(0f, 1f)
+    } else if (unlocked) {
+        val total = (live?.doorCountdown?.totalMs ?: 5000L).coerceAtLeast(1L)
+        val rem = (live?.doorCountdown?.remainingMs ?: total).coerceIn(0L, total)
+        (rem.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+
+    val statusLine = when (val bs = uiState.bleStatus) {
+        is BleBroadcastStatus.Active -> bs.authLabel
+        is BleBroadcastStatus.Starting -> "Starting BLE advertiser..."
+        is BleBroadcastStatus.Error -> bs.message
+        BleBroadcastStatus.Idle -> "Biometric confirmation starts a 15-second rotating BLE broadcast"
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(SlateBg)
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // User & Gate Header
-        Card(
-            colors = CardDefaults.cardColors(containerColor = SlateCard),
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(
-                        text = pairing.name,
-                        color = TextPrimary,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = "${pairing.role} • Key #${pairing.userId}",
-                        color = TextMuted,
-                        fontSize = 13.sp,
-                    )
+        // Hero Gate Key Card — adapts between Glass (Standby), Cobalt (Key Active), and Mint Green (Door Unlocked)
+        when {
+            unlocked -> {
+                val ink = p.tileGreenInk
+                val doorLeft = live?.doorCountdown?.remainingMs ?: 0L
+                val footerText = if (doorLeft > 0L) {
+                    String.format(Locale.US, "Relay open for %.1fs remaining", doorLeft / 1000.0)
+                } else {
+                    "Entry verified by face + BLE proximity"
                 }
-                StatusBadge(
-                    label = when {
-                        unlocked -> "DOOR UNLOCKED"
-                        uiState.isBroadcasting -> "KEY ACTIVE"
-                        else -> "STANDBY"
-                    },
-                    color = when {
-                        unlocked -> Emerald
-                        uiState.isBroadcasting -> Cobalt
-                        else -> TextMuted
-                    },
-                )
-            }
-        }
 
-        // Door Unlocked Confirmation Banner
-        if (unlocked) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = Emerald.copy(alpha = 0.2f)),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Rounded.LockOpen, contentDescription = null, tint = Emerald, modifier = Modifier.size(28.dp))
-                    Column {
-                        Text(
-                            text = "Gate Unlocked!",
-                            color = Emerald,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
+                HoviraHeroTile(backgroundColor = p.tileGreen) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Gate Unlocked!",
+                                color = ink,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = "${pairing.role} · Key #${pairing.userId}",
+                                color = ink.copy(alpha = 0.72f),
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                        HoviraSwitch(
+                            checked = true,
+                            onCheckedChange = { onStopKey() },
+                            onColoredTile = true,
                         )
-                        val doorLeft = live?.doorCountdown?.remainingMs ?: 0L
-                        Text(
-                            text = if (doorLeft > 0L) {
-                                String.format(Locale.US, "Relay open for %.1fs remaining", doorLeft / 1000.0)
-                            } else {
-                                "Entry verified by face + BLE proximity."
-                            },
-                            color = TextPrimary,
-                            fontSize = 12.5.sp,
-                        )
+                    }
+
+                    Spacer(Modifier.height(18.dp))
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(164.dp)
+                            .align(Alignment.CenterHorizontally),
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val stroke = 10.dp.toPx()
+                            drawArc(
+                                color = ink.copy(alpha = 0.16f),
+                                startAngle = -90f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                style = Stroke(width = stroke, cap = StrokeCap.Round),
+                            )
+                            drawArc(
+                                color = ink,
+                                startAngle = -90f,
+                                sweepAngle = (if (progress > 0f) progress else 1f) * 360f,
+                                useCenter = false,
+                                style = Stroke(width = stroke, cap = StrokeCap.Round),
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = Icons.Rounded.LockOpen,
+                                contentDescription = null,
+                                tint = ink,
+                                modifier = Modifier.size(30.dp),
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = if (doorLeft > 0L) {
+                                    String.format(Locale.US, "%.1fs", doorLeft / 1000.0)
+                                } else {
+                                    "OPEN"
+                                },
+                                color = ink,
+                                fontSize = 30.sp,
+                                fontWeight = FontWeight.Bold,
+                                style = TextStyle(fontFeatureSettings = "tnum", letterSpacing = (-1).sp),
+                            )
+                            Text(
+                                text = "ACCESS GRANTED",
+                                color = ink.copy(alpha = 0.72f),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.6.sp,
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(16.dp))
+
+                    HoviraTileFoot(backgroundColor = Color(0x47FFFFFF)) {
+                        if (isActive) {
+                            Text(
+                                text = footerText,
+                                color = ink,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                                modifier = Modifier.weight(1f),
+                            )
+                        } else {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(CircleShape)
+                                    .clickable { requestUnlockFlow() }
+                                    .padding(vertical = 4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = null,
+                                    tint = ink,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = "Unlock again (15s)",
+                                    color = ink,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color(0x24000000))
+                                .clickable { onStopKey() },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = if (isActive) "Stop Key" else "Reset",
+                                tint = ink,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                 }
             }
-        }
 
-        // 15-Second Countdown Ring Card
-        Card(
-            colors = CardDefaults.cardColors(containerColor = SlateCard),
-            shape = RoundedCornerShape(22.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 24.dp, horizontal = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                val progress = if (uiState.isBroadcasting && uiState.countdownTotalMs > 0L) {
-                    (uiState.remainingMs.toFloat() / uiState.countdownTotalMs.toFloat()).coerceIn(0f, 1f)
-                } else {
-                    0f
-                }
-                val ringColor = when {
-                    unlocked -> Emerald
-                    uiState.isBroadcasting -> Cobalt
-                    else -> SlateBorder
-                }
-
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(210.dp),
-                ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val stroke = 14.dp.toPx()
-                        drawArc(
-                            color = SlateBorder.copy(alpha = 0.45f),
-                            startAngle = -90f,
-                            sweepAngle = 360f,
-                            useCenter = false,
-                            style = Stroke(width = stroke, cap = StrokeCap.Round),
+            isActive -> {
+                val ink = p.onAccent
+                HoviraHeroTile(backgroundColor = p.accent) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Gate Key Active",
+                                color = ink,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = "${pairing.role} · Key #${pairing.userId}",
+                                color = ink.copy(alpha = 0.78f),
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                        HoviraSwitch(
+                            checked = true,
+                            onCheckedChange = { onStopKey() },
+                            onColoredTile = true,
                         )
-                        if (uiState.isBroadcasting) {
+                    }
+
+                    Spacer(Modifier.height(18.dp))
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(182.dp)
+                            .align(Alignment.CenterHorizontally),
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val stroke = 11.dp.toPx()
                             drawArc(
-                                color = ringColor,
+                                color = ink.copy(alpha = 0.22f),
+                                startAngle = -90f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                style = Stroke(width = stroke, cap = StrokeCap.Round),
+                            )
+                            drawArc(
+                                color = ink,
                                 startAngle = -90f,
                                 sweepAngle = progress * 360f,
                                 useCenter = false,
                                 style = Stroke(width = stroke, cap = StrokeCap.Round),
                             )
                         }
-                    }
-
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (uiState.isBroadcasting) {
-                            val secText = String.format(Locale.US, "%.1fs", uiState.remainingMs / 1000.0)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = secText,
-                                color = TextPrimary,
+                                text = String.format(Locale.US, "%.1fs", uiState.remainingMs / 1000.0),
+                                color = ink,
                                 fontSize = 42.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.SemiBold,
+                                style = TextStyle(fontFeatureSettings = "tnum", letterSpacing = (-1.5).sp),
                             )
                             Text(
                                 text = "BLE WINDOW ACTIVE",
-                                color = ringColor,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 1.sp,
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Lock,
-                                contentDescription = null,
-                                tint = TextMuted,
-                                modifier = Modifier.size(44.dp),
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = "15s KEY LOCKED",
-                                color = TextMuted,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                color = ink.copy(alpha = 0.85f),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.8.sp,
                             )
                         }
                     }
-                }
 
-                // BLE Auth Sub-status
-                val statusLine = when (val bs = uiState.bleStatus) {
-                    is BleBroadcastStatus.Active -> bs.authLabel
-                    is BleBroadcastStatus.Starting -> "Starting BLE advertiser..."
-                    is BleBroadcastStatus.Error -> bs.message
-                    BleBroadcastStatus.Idle -> "Biometric confirmation starts a 15-second rotating BLE broadcast"
-                }
-                val isBleError = uiState.bleStatus is BleBroadcastStatus.Error
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = if (uiState.isBroadcasting && !isBleError) {
-                            Icons.Rounded.Bluetooth
-                        } else {
-                            Icons.Rounded.BluetoothDisabled
-                        },
-                        contentDescription = null,
-                        tint = if (isBleError) Crimson else if (uiState.isBroadcasting) Emerald else TextMuted,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = statusLine,
-                        color = if (isBleError) Crimson else TextMuted,
-                        fontSize = 12.5.sp,
-                        textAlign = TextAlign.Center,
-                    )
-                }
+                    Spacer(Modifier.height(12.dp))
 
-                if (uiState.offlineModeNote != null) {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Icon(Icons.Rounded.WifiOff, contentDescription = null, tint = Amber, modifier = Modifier.size(15.dp))
-                        Text(text = uiState.offlineModeNote, color = Amber, fontSize = 12.sp)
+                        Icon(
+                            imageVector = if (isBleError) Icons.Rounded.BluetoothDisabled else Icons.Rounded.Bluetooth,
+                            contentDescription = null,
+                            tint = ink,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.size(6.dp))
+                        Text(
+                            text = statusLine,
+                            color = ink.copy(alpha = 0.9f),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+
+                    if (uiState.offlineModeNote != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WifiOff,
+                                contentDescription = null,
+                                tint = p.tileAmber,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Spacer(Modifier.size(6.dp))
+                            Text(
+                                text = uiState.offlineModeNote,
+                                color = p.tileAmber,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(16.dp))
+
+                    // Frosted capsule footer matching Hovira's `.tile__foot`
+                    HoviraTileFoot(backgroundColor = Color(0x38FFFFFF)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(CircleShape)
+                                .clickable { requestUnlockFlow() }
+                                .padding(vertical = 4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = null,
+                                tint = ink,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = "Re-verify 15s window",
+                                color = ink,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color(0xB3000000))
+                                .clickable { onStopKey() }
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "Stop",
+                                color = Color.White,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
                     }
                 }
+            }
 
-                if (uiState.biometricError != null) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = Crimson.copy(alpha = 0.16f)),
-                        shape = RoundedCornerShape(10.dp),
+            else -> {
+                HoviraGlassCard {
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Gate Key",
+                                color = p.ink,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = "${pairing.role} · Key #${pairing.userId}",
+                                color = p.muted,
+                                fontSize = 12.5.sp,
+                            )
+                        }
+                        HoviraSwitch(
+                            checked = false,
+                            onCheckedChange = { requestUnlockFlow() },
+                        )
+                    }
+
+                    Spacer(Modifier.height(18.dp))
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(182.dp)
+                            .align(Alignment.CenterHorizontally)
+                            .clip(CircleShape)
+                            .background(p.well),
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val stroke = 11.dp.toPx()
+                            drawArc(
+                                color = p.line,
+                                startAngle = -90f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                style = Stroke(width = stroke, cap = StrokeCap.Round),
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = null,
+                                tint = p.muted,
+                                modifier = Modifier.size(38.dp),
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "15s KEY LOCKED",
+                                color = p.muted,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.8.sp,
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.BluetoothDisabled,
+                            contentDescription = null,
+                            tint = if (isBleError) p.bad else p.muted,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.size(6.dp))
+                        Text(
+                            text = statusLine,
+                            color = if (isBleError) p.bad else p.muted,
+                            fontSize = 12.5.sp,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+
+                    if (uiState.biometricError != null) {
+                        Spacer(Modifier.height(12.dp))
                         Row(
-                            modifier = Modifier.padding(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(p.bad.copy(alpha = 0.16f))
+                                .padding(12.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = Crimson, modifier = Modifier.size(18.dp))
-                            Text(text = uiState.biometricError, color = TextPrimary, fontSize = 12.5.sp)
+                            Icon(
+                                imageVector = Icons.Rounded.ErrorOutline,
+                                contentDescription = null,
+                                tint = p.bad,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = uiState.biometricError,
+                                color = p.ink,
+                                fontSize = 12.5.sp,
+                            )
                         }
                     }
-                }
 
-                // Primary Actions
-                if (!uiState.isBroadcasting) {
-                    Button(
+                    Spacer(Modifier.height(16.dp))
+
+                    HoviraPillButton(
+                        text = "Verify & Unlock Key (15s)",
                         onClick = { requestUnlockFlow() },
-                        colors = ButtonDefaults.buttonColors(containerColor = Emerald, contentColor = Color(0xFF022C22)),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp),
-                    ) {
-                        Icon(Icons.Rounded.Fingerprint, contentDescription = null, modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.size(10.dp))
-                        Text("Verify & Unlock Key (15s)", fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
-                    }
-                } else {
-                    Row(
+                        style = HoviraButtonStyle.PRIMARY,
+                        height = 52.dp,
+                        icon = Icons.Rounded.Fingerprint,
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Button(
-                            onClick = { requestUnlockFlow() },
-                            colors = ButtonDefaults.buttonColors(containerColor = Cobalt),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp),
-                        ) {
-                            Text("Re-verify (15s)", fontWeight = FontWeight.SemiBold)
-                        }
-                        OutlinedButton(
-                            onClick = onStopKey,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp),
-                        ) {
-                            Text("Stop Key", color = Crimson, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
+                    )
                 }
             }
         }
 
-        // Live Proximity Telemetry from UNO Q (over Wi-Fi when available)
-        Card(
-            colors = CardDefaults.cardColors(containerColor = SlateCard),
-            shape = RoundedCornerShape(16.dp),
+        // Live Gate Proximity 2-column Bento Mini Tiles (`.mini` from Hovira `/home/kitchen`)
+        val rangeLimitText = prox?.maxProximityM?.let {
+            String.format(Locale.US, "Limit %.1fm", it)
+        } ?: "Limit 1.5m"
+        val distValueText = prox?.distanceM?.let {
+            String.format(Locale.US, "%.2f m", it)
+        } ?: "--"
+        val rssiValueText = prox?.smoothRssi?.let { "${it.toInt()} dBm" } ?: "--"
+        val scannerSubText = when {
+            live == null -> "Awaiting Wi-Fi"
+            prox?.scannerOnline == true -> "Scanner Online"
+            else -> "Scanner Offline"
+        }
+        val inRangeFresh = prox != null && prox.inRange && prox.fresh
+
+        Row(
             modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Live Gate Proximity", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Icon(
-                            imageVector = if (live != null) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
-                            contentDescription = null,
-                            tint = if (prox?.scannerOnline == true) Emerald else TextMuted,
-                            modifier = Modifier.size(15.dp),
-                        )
-                        Text(
-                            text = when {
-                                live == null -> "Awaiting Wi-Fi"
-                                prox?.scannerOnline == true -> "UNO Q Scanner Online"
-                                else -> "Scanner Offline"
-                            },
-                            color = if (prox?.scannerOnline == true) Emerald else TextMuted,
-                            fontSize = 12.sp,
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    MetricBox(
-                        label = "Distance",
-                        value = prox?.distanceM?.let { String.format(Locale.US, "%.2f m", it) } ?: "--",
-                        accent = if (prox?.inRange == true) Emerald else TextPrimary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    MetricBox(
-                        label = "Smooth RSSI",
-                        value = prox?.smoothRssi?.let { "${it.toInt()} dBm" } ?: "--",
-                        accent = TextPrimary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    MetricBox(
-                        label = "Range Limit",
-                        value = prox?.maxProximityM?.let { String.format(Locale.US, "%.1f m", it) } ?: "1.5 m",
-                        accent = Cobalt,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-
-                if (prox != null) {
-                    val rangeOk = prox.inRange && prox.fresh
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(
-                            imageVector = if (rangeOk) Icons.Rounded.CheckCircle else Icons.Rounded.Lock,
-                            contentDescription = null,
-                            tint = if (rangeOk) Emerald else TextMuted,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = "Gate status: ${prox.reason}${prox.authMethod?.let { " ($it)" } ?: ""}",
-                            color = if (rangeOk) Emerald else TextMuted,
-                            fontSize = 12.sp,
-                        )
-                    }
-                }
-            }
+            HoviraMiniTile(
+                title = "Distance",
+                valueText = distValueText,
+                subtitle = rangeLimitText,
+                icon = Icons.Rounded.MyLocation,
+                active = inRangeFresh,
+                modifier = Modifier.weight(1f),
+            )
+            HoviraMiniTile(
+                title = "Smooth RSSI",
+                valueText = rssiValueText,
+                subtitle = scannerSubText,
+                icon = if (live != null) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
+                active = false,
+                modifier = Modifier.weight(1f),
+            )
         }
-    }
-}
 
-@Composable
-fun StatusBadge(label: String, color: Color) {
-    Surface(
-        color = color.copy(alpha = 0.16f),
-        shape = RoundedCornerShape(999.dp),
-    ) {
-        Text(
-            text = label,
-            color = color,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-        )
-    }
-}
-
-@Composable
-private fun MetricBox(
-    label: String,
-    value: String,
-    accent: Color,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        color = SlateBg,
-        shape = RoundedCornerShape(12.dp),
-        modifier = modifier,
-    ) {
-        Column(
-            modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        // Compact `.extra` Gate Status Bar
+        HoviraExtraRow(
+            title = "Gate Proximity Status",
+            subtitle = if (prox != null) {
+                "${prox.reason}${prox.authMethod?.let { " ($it)" } ?: ""}"
+            } else {
+                "Waiting for UNO Q scanner telemetry"
+            },
+            icon = if (inRangeFresh) Icons.Rounded.CheckCircle else Icons.Rounded.Lock,
+            iconTint = if (inRangeFresh) p.good else p.muted,
         ) {
-            Text(text = label, color = TextMuted, fontSize = 11.sp)
-            Spacer(Modifier.height(2.dp))
-            Text(text = value, color = accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            HoviraStatusBadge(
+                label = when {
+                    unlocked -> "OPEN"
+                    inRangeFresh -> "IN RANGE"
+                    isActive -> "ACTIVE"
+                    else -> "STANDBY"
+                },
+                color = when {
+                    unlocked || inRangeFresh -> p.good
+                    isActive -> p.accentText
+                    else -> p.muted
+                },
+                showDot = unlocked || inRangeFresh || isActive,
+            )
         }
     }
 }

@@ -45,6 +45,8 @@ enum class LogFilter {
 data class GateUiState(
     val pairing: PairingPayload? = null,
     val selectedTab: MainTab = MainTab.GATE_KEY,
+    val isDarkTheme: Boolean = true,
+    val toastMessage: String? = null,
 
     // Onboarding
     val onboardingBusy: Boolean = false,
@@ -93,6 +95,14 @@ class GateViewModel(application: Application) : AndroidViewModel(application) {
         if (_uiState.value.pairing != null) {
             refreshAllData()
         }
+    }
+
+    fun toggleTheme() {
+        _uiState.update { it.copy(isDarkTheme = !it.isDarkTheme) }
+    }
+
+    fun dismissToast() {
+        _uiState.update { it.copy(toastMessage = null) }
     }
 
     fun selectTab(tab: MainTab) {
@@ -159,10 +169,12 @@ class GateViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             credentialStore.savePairing(parsed)
-            _uiState.update {
+            _uiState.update { prev ->
                 GateUiState(
                     pairing = parsed,
                     selectedTab = MainTab.GATE_KEY,
+                    isDarkTheme = prev.isDarkTheme,
+                    toastMessage = "Phone key paired",
                     offlineModeNote = verifyNotice,
                 )
             }
@@ -184,6 +196,7 @@ class GateViewModel(application: Application) : AndroidViewModel(application) {
                 biometricError = null,
                 doorUnlockedConfirmed = false,
                 bleStatus = BleBroadcastStatus.Starting,
+                toastMessage = "15s BLE Gate Key active",
             )
         }
 
@@ -294,7 +307,9 @@ class GateViewModel(application: Application) : AndroidViewModel(application) {
                     remainingMs = 0L,
                     activeNonceHex = null,
                     bleStatus = st,
+                    doorUnlockedConfirmed = if (clearMessages) false else it.doorUnlockedConfirmed,
                     biometricError = if (clearMessages) null else it.biometricError,
+                    toastMessage = if (clearMessages) "Gate Key stopped" else it.toastMessage,
                 )
             }
         }
@@ -438,6 +453,7 @@ class GateViewModel(application: Application) : AndroidViewModel(application) {
     fun clearPinnedTlsCert() {
         val url = _uiState.value.pairing?.baseUrl?.toHttpUrlOrNull() ?: return
         credentialStore.clearTrustedCert("${url.host}:${url.port}")
+        apiClient.evictConnections()
         _uiState.update {
             it.copy(baseUrlMessage = "Cleared saved TLS certificate pin for ${url.host}:${url.port}. Retrying...")
         }
@@ -447,7 +463,8 @@ class GateViewModel(application: Application) : AndroidViewModel(application) {
     fun unpairDevice() {
         stopKeyBroadcast()
         credentialStore.clearPairing()
-        _uiState.value = GateUiState(pairing = null)
+        val keepDark = _uiState.value.isDarkTheme
+        _uiState.value = GateUiState(pairing = null, isDarkTheme = keepDark)
     }
 
     override fun onCleared() {

@@ -109,7 +109,12 @@ async def run_scanner(
         now = time.monotonic()
         if addr and (now - last_sent.get(addr, 0.0)) < min_interval_sec:
             return
-        last_sent[addr] = now
+        if len(last_sent) > 2048:
+            cutoff = now - max(60.0, min_interval_sec * 10.0)
+            for old_addr in [k for k, ts in last_sent.items() if ts < cutoff]:
+                del last_sent[old_addr]
+        if addr:
+            last_sent[addr] = now
 
         rssi = getattr(adv_data, "rssi", None)
         if rssi is None:

@@ -11,10 +11,11 @@ import secrets
 import sys
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import HTTPException, Request
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 # Ensure local python modules resolve regardless of working directory
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -28,12 +29,17 @@ from config import (
     DATA_DIR,
     DB_PATH,
     DEFAULT_BLE_SERVICE_UUID,
+    DEFAULT_DENY_COUNTDOWN_MS,
+    DEFAULT_PROXIMITY_WINDOW_SEC,
+    DEFAULT_UNLOCK_DURATION_MS,
+    DENY_CLOSE_MS,
+    DENY_INTRO_MS,
     SFACE_MODEL_PATH,
     YUNET_MODEL_PATH,
 )
 from db import GateDB, GalleryEntry
 from face_engine import DetectionMatch, FaceEngine
-from proximity import ProximityManager
+from proximity import ProximityManager, verify_rotating_ble_payload
 from qr_util import render_qr_svg
 
 logger = Logger("FaceAccessGate")
@@ -117,15 +123,87 @@ def _safe_bridge_call(method: str, *args) -> str | None:
         return None
 
 
-def _estimate_unlock_timings(user_name: str) -> tuple[int, int]:
-    """Match sketch.ino welcome scroll + 5s closing countdown durations in milliseconds."""
-    cleaned = "".join(c.upper() for c in str(user_name or "") if c.isalnum() or c in " -").strip()[:14]
+async def _read_json_dict(request: Request, allow_empty: bool = False) -> dict:
+    """Parse a request body strictly as a JSON object, raising HTTP 400 on malformed input."""
+    raw = await request.body()
+    if not raw or not raw.strip():
+        if allow_empty:
+            return {}
+        raise HTTPException(status_code=400, detail="Request body must be a JSON object.")
+    try:
+        data = json.loads(raw)
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=400, detail="Malformed JSON request body.") from exc
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="JSON body must be an object.")
+    return data
+
+
+class _LoginRateLimiter:
+    """Simple per-client sliding-window rate limiter for admin PIN login attempts."""
+
+    def __init__(self, max_failures: int = 5, window_sec: float = 60.0, lockout_sec: float = 60.0):
+        self._max_failures = max_failures
+        self._window_sec = window_sec
+        self._lockout_sec = lockout_sec
+        self._lock = threading.Lock()
+        self._failures: dict[str, list[float]] = {}
+        self._locked_until: dict[str, float] = {}
+
+    def check_allowed(self, client_key: str) -> None:
+        now = time.monotonic()
+        with self._lock:
+            until = self._locked_until.get(client_key, 0.0)
+            if until > now:
+                wait_sec = max(1, int(math.ceil(until - now)))
+                raise HTTPException(
+                    status_code=429,
+                    detail=f"Too many invalid PIN attempts. Try again in {wait_sec}s.",
+                )
+            if until > 0.0:
+                del self._locked_until[client_key]
+
+    def record_failure(self, client_key: str) -> None:
+        now = time.monotonic()
+        cutoff = now - self._window_sec
+        with self._lock:
+            recent = [ts for ts in self._failures.get(client_key, []) if ts >= cutoff]
+            recent.append(now)
+            self._failures[client_key] = recent
+            if len(recent) >= self._max_failures:
+                self._locked_until[client_key] = now + self._lockout_sec
+                self._failures.pop(client_key, None)
+
+    def record_success(self, client_key: str) -> None:
+        with self._lock:
+            self._failures.pop(client_key, None)
+            self._locked_until.pop(client_key, None)
+
+
+_login_limiter = _LoginRateLimiter()
+
+
+def _estimate_unlock_timings(user_name: str, countdown_ms: int = DEFAULT_UNLOCK_DURATION_MS) -> tuple[int, int, int]:
+    """Match sketch.ino welcome scroll + configurable closing countdown durations in milliseconds."""
+    cleaned = "".join(
+        c.upper()
+        for c in str(user_name or "")
+        if ("A" <= c <= "Z") or ("a" <= c <= "z") or ("0" <= c <= "9") or c in " -"
+    ).strip()[:14]
     msg = f"OK {cleaned}" if cleaned else "OK ACCESS"
     px_width = sum(2 if c == " " else 4 for c in msg)
     scroll_ms = max(1400, (px_width + 13) * 65)
     intro_ms = 1840 + scroll_ms
-    total_ms = intro_ms + 5000 + 400
-    return intro_ms, total_ms
+    hold_ms = max(1000, min(15000, int(countdown_ms)))
+    total_ms = intro_ms + hold_ms + DENY_CLOSE_MS
+    return intro_ms, hold_ms, total_ms
+
+
+def _estimate_deny_timings(countdown_ms: int = DEFAULT_DENY_COUNTDOWN_MS) -> tuple[int, int, int]:
+    """Match sketch.ino momentary red alert + 10s denied countdown durations in milliseconds."""
+    hold_ms = max(1000, min(15000, int(countdown_ms)))
+    total_ms = DENY_INTRO_MS + hold_ms + DENY_CLOSE_MS
+    return DENY_INTRO_MS, hold_ms, total_ms
 
 
 class MpuLedController:
@@ -136,17 +214,30 @@ class MpuLedController:
         "g": Path("/dev/leds/builtin/led1_g/brightness"),
         "b": Path("/dev/leds/builtin/led1_b/brightness"),
     }
+    STANDBY_BLINK_HALF_SEC = 0.5
 
     def __init__(self):
         self._lock = threading.Lock()
         self._state = "LOCKED"
-        self._unlock_started_mono = 0.0
-        self._unlock_intro_sec = 0.0
-        self._countdown_sec = 5.0
+        self._active_started_mono = 0.0
+        self._active_intro_sec = 0.0
+        self._active_countdown_sec = float(DEFAULT_UNLOCK_DURATION_MS) / 1000.0
+        self._active_total_ms = 0
+        self._active_user_name: str | None = None
+        self._standby_blink_on = True
+        self._last_written_rgb: tuple[int, int, int] = (0, 0, 1)
         self._revert_timer: threading.Timer | None = None
+        self._stop_event = threading.Event()
         self.set_standby()
+        self._blink_thread = threading.Thread(
+            target=self._blink_loop,
+            name="mpu-led-blink",
+            daemon=True,
+        )
+        self._blink_thread.start()
 
     def _write_rgb(self, r: int, g: int, b: int) -> None:
+        self._last_written_rgb = (r, g, b)
         values = {"r": r, "g": g, "b": b}
         for ch, path in self._LED_PATHS.items():
             try:
@@ -155,6 +246,20 @@ class MpuLedController:
             except OSError:
                 pass
 
+    def _blink_loop(self) -> None:
+        while not self._stop_event.wait(self.STANDBY_BLINK_HALF_SEC):
+            with self._lock:
+                if self._state == "LOCKED":
+                    self._standby_blink_on = not self._standby_blink_on
+                    self._write_rgb(0, 0, 1 if self._standby_blink_on else 0)
+
+    def stop(self) -> None:
+        self._stop_event.set()
+        with self._lock:
+            if self._revert_timer is not None:
+                self._revert_timer.cancel()
+                self._revert_timer = None
+
     def _schedule_revert(self, delay_sec: float) -> None:
         if self._revert_timer is not None:
             self._revert_timer.cancel()
@@ -162,56 +267,145 @@ class MpuLedController:
         self._revert_timer.daemon = True
         self._revert_timer.start()
 
-    def set_standby(self) -> None:
+    def _activate_timed_state(
+        self,
+        state: str,
+        rgb: tuple[int, int, int],
+        duration_ms: int,
+        intro_ms: int,
+        countdown_ms: int,
+        user_name: str | None,
+    ) -> None:
         with self._lock:
-            self._state = "LOCKED"
-            self._unlock_started_mono = 0.0
-            self._unlock_intro_sec = 0.0
-            self._write_rgb(0, 0, 1)  # Blue standby
+            self._state = state
+            self._active_started_mono = time.monotonic()
+            self._active_intro_sec = max(0.0, intro_ms / 1000.0)
+            self._active_countdown_sec = max(1.0, min(15.0, countdown_ms / 1000.0))
+            self._active_total_ms = max(1000, int(duration_ms))
+            self._active_user_name = user_name
+            self._write_rgb(*rgb)
+            self._schedule_revert(max(1.0, self._active_total_ms / 1000.0))
 
-    def trigger_unlock(self, duration_ms: int, intro_ms: int = 0) -> None:
+    def _build_countdown_snapshot(self, target_state: str) -> dict:
         with self._lock:
-            self._state = "UNLOCKED"
-            self._unlock_started_mono = time.monotonic()
-            self._unlock_intro_sec = max(0.0, intro_ms / 1000.0)
-            self._write_rgb(0, 1, 0)  # Green granted
-            self._schedule_revert(max(1.0, duration_ms / 1000.0))
-
-    def get_countdown_info(self) -> dict:
-        with self._lock:
-            if self._state != "UNLOCKED":
-                return {"phase": self._state, "intro_remaining_ms": 0, "countdown_remaining_sec": 0}
-            elapsed = time.monotonic() - self._unlock_started_mono
-            if elapsed < self._unlock_intro_sec:
+            if self._state != target_state or self._active_total_ms <= 0:
                 return {
-                    "phase": "ANIMATING",
-                    "intro_remaining_ms": int(round((self._unlock_intro_sec - elapsed) * 1000)),
-                    "countdown_remaining_sec": int(self._countdown_sec),
+                    "active": False,
+                    "phase": self._state,
+                    "intro_remaining_ms": 0,
+                    "countdown_remaining_sec": 0,
+                    "remaining_ms": 0,
+                    "total_ms": 0,
+                    "name": None,
                 }
-            cd_elapsed = elapsed - self._unlock_intro_sec
-            if cd_elapsed < self._countdown_sec:
-                rem = int(math.ceil(self._countdown_sec - cd_elapsed))
+            elapsed = time.monotonic() - self._active_started_mono
+            total_sec = self._active_total_ms / 1000.0
+            remaining_ms = max(0, int(round((total_sec - elapsed) * 1000)))
+            if remaining_ms <= 0:
                 return {
+                    "active": False,
+                    "phase": "LOCKED",
+                    "intro_remaining_ms": 0,
+                    "countdown_remaining_sec": 0,
+                    "remaining_ms": 0,
+                    "total_ms": 0,
+                    "name": None,
+                }
+            if elapsed < self._active_intro_sec:
+                return {
+                    "active": True,
+                    "phase": "ANIMATING",
+                    "intro_remaining_ms": int(round((self._active_intro_sec - elapsed) * 1000)),
+                    "countdown_remaining_sec": int(math.ceil(self._active_countdown_sec)),
+                    "remaining_ms": remaining_ms,
+                    "total_ms": self._active_total_ms,
+                    "name": self._active_user_name,
+                }
+            cd_elapsed = elapsed - self._active_intro_sec
+            if cd_elapsed < self._active_countdown_sec:
+                rem = int(math.ceil(self._active_countdown_sec - cd_elapsed))
+                max_cd = max(1, int(math.ceil(self._active_countdown_sec)))
+                return {
+                    "active": True,
                     "phase": "COUNTDOWN",
                     "intro_remaining_ms": 0,
-                    "countdown_remaining_sec": max(1, min(5, rem)),
+                    "countdown_remaining_sec": max(1, min(max_cd, rem)),
+                    "remaining_ms": remaining_ms,
+                    "total_ms": self._active_total_ms,
+                    "name": self._active_user_name,
                 }
-            return {"phase": "CLOSING", "intro_remaining_ms": 0, "countdown_remaining_sec": 0}
+            return {
+                "active": True,
+                "phase": "CLOSING",
+                "intro_remaining_ms": 0,
+                "countdown_remaining_sec": 0,
+                "remaining_ms": remaining_ms,
+                "total_ms": self._active_total_ms,
+                "name": self._active_user_name,
+            }
 
-    def trigger_wait(self) -> None:
+    def set_standby(self) -> None:
         with self._lock:
-            if self._state != "UNLOCKED":
+            if self._revert_timer is not None:
+                self._revert_timer.cancel()
+                self._revert_timer = None
+            self._state = "LOCKED"
+            self._active_started_mono = 0.0
+            self._active_intro_sec = 0.0
+            self._active_total_ms = 0
+            self._active_user_name = None
+            self._standby_blink_on = True
+            self._write_rgb(0, 0, 1)  # Blinking Blue standby
+
+    def trigger_unlock(
+        self,
+        duration_ms: int,
+        intro_ms: int = 0,
+        countdown_ms: int = DEFAULT_UNLOCK_DURATION_MS,
+        user_name: str | None = None,
+    ) -> None:
+        self._activate_timed_state(
+            state="UNLOCKED",
+            rgb=(0, 1, 0),  # Green granted
+            duration_ms=duration_ms,
+            intro_ms=intro_ms,
+            countdown_ms=countdown_ms,
+            user_name=user_name,
+        )
+
+    def get_countdown_info(self) -> dict:
+        return self._build_countdown_snapshot("UNLOCKED")
+
+    def get_deny_countdown_info(self) -> dict:
+        return self._build_countdown_snapshot("DENIED")
+
+    def trigger_wait(self, duration_sec: float = DEFAULT_PROXIMITY_WINDOW_SEC) -> None:
+        with self._lock:
+            if self._state not in ("UNLOCKED", "DENIED"):
                 self._state = "WAIT_PROXIMITY"
-                self._write_rgb(1, 1, 0)  # Amber waiting for proximity/phone
-                self._schedule_revert(2.5)
+                self._write_rgb(1, 1, 0)  # Amber waiting for 30s phone/proximity verification
+                self._schedule_revert(max(2.5, float(duration_sec) + 2.0))
 
-    def trigger_deny(self) -> None:
+    def trigger_deny(
+        self,
+        duration_ms: int | None = None,
+        intro_ms: int = DENY_INTRO_MS,
+        countdown_ms: int = DEFAULT_DENY_COUNTDOWN_MS,
+        user_name: str | None = None,
+    ) -> None:
         with self._lock:
-            if self._state != "UNLOCKED":
-                self._state = "DENIED"
-                self._unlock_started_mono = 0.0
-                self._write_rgb(1, 0, 0)  # Red denied
-                self._schedule_revert(2.8)
+            if self._state == "UNLOCKED":
+                return
+        hold_ms = max(1000, min(15000, int(countdown_ms)))
+        total_ms = int(duration_ms) if duration_ms is not None else (int(intro_ms) + hold_ms + DENY_CLOSE_MS)
+        self._activate_timed_state(
+            state="DENIED",
+            rgb=(1, 0, 0),  # Solid Red held through momentary intro + 10s countdown
+            duration_ms=total_ms,
+            intro_ms=intro_ms,
+            countdown_ms=hold_ms,
+            user_name=user_name,
+        )
 
     def get_state(self) -> str:
         with self._lock:
@@ -235,6 +429,216 @@ proximity = ProximityManager(
     on_calibrated_fn=_on_ble_calibrated,
 )
 
+
+def _utc_iso_at(ts_epoch: float | None = None) -> str:
+    dt = datetime.fromtimestamp(ts_epoch if ts_epoch is not None else time.time(), tz=timezone.utc)
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class PendingVerificationManager:
+    """Tracks an active 30s Step-1-Face -> Step-2-Phone+BLE-RSSI verification window."""
+
+    def __init__(self, on_timeout_fn):
+        self._lock = threading.RLock()
+        self._on_timeout = on_timeout_fn
+        self._session_seq = 0
+        self._session: dict | None = None
+        self._timer: threading.Timer | None = None
+
+    def _snapshot_locked(self, now: float) -> dict:
+        s = self._session
+        if s is None or now >= s["expires_mono"]:
+            return {
+                "active": False,
+                "phase": "IDLE",
+                "session_id": 0,
+                "user_id": None,
+                "name": None,
+                "role": None,
+                "confidence": 0.0,
+                "face_distance_m": None,
+                "source": None,
+                "remaining_sec": 0.0,
+                "remaining_ceil_sec": 0,
+                "total_sec": 0.0,
+                "started_mono": None,
+                "started_at_utc": None,
+                "expires_at_utc": None,
+                "ble_reason": "",
+                "ble_distance_m": None,
+                "ble_rssi": None,
+                "ble_auth_method": None,
+                "phone_tap_received": False,
+                "detail": "",
+            }
+        remaining = max(0.0, s["expires_mono"] - now)
+        return {
+            "active": True,
+            "phase": "WAITING_PROXIMITY",
+            "session_id": s["session_id"],
+            "user_id": s["user_id"],
+            "name": s["name"],
+            "role": s["role"],
+            "confidence": round(float(s["confidence"]), 4),
+            "face_distance_m": s["face_distance_m"],
+            "source": s["source"],
+            "remaining_sec": round(remaining, 1),
+            "remaining_ceil_sec": int(math.ceil(remaining)) if remaining > 0 else 0,
+            "total_sec": round(float(s["window_sec"]), 1),
+            "started_mono": s["started_mono"],
+            "started_at_utc": s["started_at_utc"],
+            "expires_at_utc": s["expires_at_utc"],
+            "ble_reason": s["last_ble_reason"],
+            "ble_distance_m": s["last_ble_distance_m"],
+            "ble_rssi": s["last_ble_rssi"],
+            "ble_auth_method": s["last_ble_auth_method"],
+            "phone_tap_received": bool(s["phone_tap_received"]),
+            "detail": s["last_detail"],
+        }
+
+    def start_or_refresh(
+        self,
+        match: DetectionMatch,
+        source: str,
+        window_sec: float,
+        detail: str = "",
+    ) -> tuple[dict, bool]:
+        if match.user_id is None:
+            raise ValueError("Cannot start pending session without user_id.")
+        uid = int(match.user_id)
+        win = max(5.0, min(120.0, float(window_sec)))
+        with self._lock:
+            now = time.monotonic()
+            if (
+                self._session is not None
+                and self._session["user_id"] == uid
+                and now < self._session["expires_mono"]
+            ):
+                self._session["confidence"] = max(float(self._session["confidence"]), float(match.confidence))
+                if match.estimated_distance_m is not None:
+                    self._session["face_distance_m"] = match.estimated_distance_m
+                if detail:
+                    self._session["last_detail"] = detail
+                return self._snapshot_locked(now), False
+
+            if self._timer is not None:
+                self._timer.cancel()
+                self._timer = None
+
+            self._session_seq += 1
+            sid = self._session_seq
+            epoch_now = time.time()
+            self._session = {
+                "session_id": sid,
+                "user_id": uid,
+                "name": str(match.name),
+                "role": str(match.role),
+                "confidence": float(match.confidence),
+                "face_distance_m": match.estimated_distance_m,
+                "source": source,
+                "started_mono": now,
+                "expires_mono": now + win,
+                "window_sec": win,
+                "started_at_utc": _utc_iso_at(epoch_now),
+                "expires_at_utc": _utc_iso_at(epoch_now + win),
+                "last_ble_reason": "WAITING_NEW_SIGNAL",
+                "last_ble_distance_m": None,
+                "last_ble_rssi": None,
+                "last_ble_auth_method": None,
+                "phone_tap_received": False,
+                "last_detail": detail or f"Open your mobile app and verify proximity within {int(round(win))}s.",
+            }
+            timer = threading.Timer(win, self._timer_fired, args=(sid,))
+            timer.daemon = True
+            self._timer = timer
+            timer.start()
+            return self._snapshot_locked(now), True
+
+    def _timer_fired(self, session_id: int) -> None:
+        expired = self.consume(session_id=session_id)
+        if expired is not None:
+            self._on_timeout(expired)
+
+    def get_snapshot(self) -> dict:
+        with self._lock:
+            now = time.monotonic()
+            return self._snapshot_locked(now)
+
+    def get_min_seen_mono(self, user_id: int | None) -> float | None:
+        if user_id is None:
+            return None
+        uid = int(user_id)
+        with self._lock:
+            now = time.monotonic()
+            if (
+                self._session is not None
+                and self._session["user_id"] == uid
+                and now < self._session["expires_mono"]
+            ):
+                return float(self._session["started_mono"])
+            return None
+
+    def update_ble_feedback(
+        self,
+        user_id: int,
+        reason: str,
+        distance_m: float | None,
+        rssi: float | None,
+        auth_method: str | None,
+        detail: str,
+    ) -> dict | None:
+        uid = int(user_id)
+        with self._lock:
+            now = time.monotonic()
+            if (
+                self._session is None
+                or self._session["user_id"] != uid
+                or now >= self._session["expires_mono"]
+            ):
+                return None
+            self._session["last_ble_reason"] = reason
+            if distance_m is not None:
+                self._session["last_ble_distance_m"] = distance_m
+            if rssi is not None:
+                self._session["last_ble_rssi"] = rssi
+            if auth_method is not None:
+                self._session["last_ble_auth_method"] = auth_method
+            if detail:
+                self._session["last_detail"] = detail
+            return self._snapshot_locked(now)
+
+    def mark_phone_tap(self, user_id: int) -> bool:
+        uid = int(user_id)
+        with self._lock:
+            now = time.monotonic()
+            if (
+                self._session is None
+                or self._session["user_id"] != uid
+                or now >= self._session["expires_mono"]
+            ):
+                return False
+            self._session["phone_tap_received"] = True
+            return True
+
+    def consume(self, session_id: int | None = None) -> dict | None:
+        with self._lock:
+            if self._session is None:
+                return None
+            if session_id is not None and self._session["session_id"] != session_id:
+                return None
+            if self._timer is not None:
+                self._timer.cancel()
+                self._timer = None
+            expired = self._session
+            self._session = None
+            return expired
+
+    def clear(self) -> dict | None:
+        return self.consume()
+
+    def stop(self) -> None:
+        self.clear()
+
 _gallery_lock = threading.RLock()
 _gallery_cache: list[GalleryEntry] = db.load_active_gallery()
 
@@ -255,7 +659,7 @@ def refresh_gallery() -> list[GalleryEntry]:
 
 
 def evaluate_gate_access(match: DetectionMatch, settings: dict) -> dict:
-    """Evaluate face identity plus optional camera closeness and authorized phone BLE proximity."""
+    """Evaluate face identity plus optional camera closeness and fresh-in-window BLE proximity."""
     face_dist = match.estimated_distance_m
     if not match.granted or match.user_id is None:
         detail = f"Face {face_dist:.2f}m" if face_dist is not None else ""
@@ -264,6 +668,8 @@ def evaluate_gate_access(match: DetectionMatch, settings: dict) -> dict:
             "reason": "UNRECOGNIZED_FACE",
             "detail": detail,
             "ble_distance_m": None,
+            "ble_rssi": None,
+            "ble_auth_method": None,
             "face_distance_m": face_dist,
         }
 
@@ -280,39 +686,67 @@ def evaluate_gate_access(match: DetectionMatch, settings: dict) -> dict:
                 "reason": "STEP_CLOSER",
                 "detail": msg,
                 "ble_distance_m": None,
+                "ble_rssi": None,
+                "ble_auth_method": None,
                 "face_distance_m": face_dist,
             }
 
     ble_dist = None
+    ble_rssi = None
     ble_method = None
     if settings.get("ble_required"):
         max_prox_m = float(settings.get("max_proximity_m", 1.5))
         ttl_sec = float(settings.get("proximity_ttl_sec", 6.0))
+        window_sec = int(round(float(settings.get("proximity_window_sec", DEFAULT_PROXIMITY_WINDOW_SEC))))
+        min_seen = pending_mgr.get_min_seen_mono(match.user_id)
+        if min_seen is None:
+            # Step 1 verified face -> start the 30s phone + BLE RSSI proximity timer; never accept pre-timer BLE cache
+            return {
+                "decision": "WAIT_PROXIMITY",
+                "reason": "START_PROXIMITY_WINDOW",
+                "detail": (
+                    f"Face verified for {match.name}. Open your mobile app and click verify within {window_sec}s "
+                    f"(BLE RSSI max {max_prox_m:.2f}m)."
+                ),
+                "ble_distance_m": None,
+                "ble_rssi": None,
+                "ble_auth_method": None,
+                "face_distance_m": face_dist,
+            }
+
         verdict = proximity.check_user(
             match.user_id,
             max_distance_m=max_prox_m,
             ttl_sec=ttl_sec,
+            min_seen_mono=min_seen,
         )
         ble_dist = verdict.distance_m
+        ble_rssi = verdict.smooth_rssi
         ble_method = verdict.auth_method
         if not verdict.in_range:
             if verdict.reason == "OUT_OF_RANGE" and ble_dist is not None:
-                msg = f"Phone at {ble_dist:.2f}m (max {max_prox_m:.2f}m)"
+                msg = f"Phone BLE at {ble_dist:.2f}m ({ble_rssi:.0f} dBm) — move within {max_prox_m:.2f}m"
             elif verdict.reason == "SIGNAL_EXPIRED":
-                msg = "Phone BLE signal expired — tap broadcast again"
+                msg = "Phone BLE signal expired — tap app button again within timer"
             else:
-                msg = f"Waiting for {match.name}'s authorized phone within {max_prox_m:.2f}m"
+                msg = (
+                    f"Face verified ({match.name}) — tap app button to broadcast BLE & verify "
+                    f"within {max_prox_m:.2f}m"
+                )
             return {
                 "decision": "WAIT_PROXIMITY",
                 "reason": verdict.reason,
                 "detail": msg,
                 "ble_distance_m": ble_dist,
+                "ble_rssi": ble_rssi,
+                "ble_auth_method": ble_method,
                 "face_distance_m": face_dist,
             }
 
     parts = []
     if ble_dist is not None:
-        parts.append(f"BLE {ble_dist:.2f}m ({ble_method})")
+        rssi_part = f", {ble_rssi:.0f} dBm" if ble_rssi is not None else ""
+        parts.append(f"BLE {ble_dist:.2f}m{rssi_part} ({ble_method})")
     if face_dist is not None:
         parts.append(f"Face {face_dist:.2f}m")
     return {
@@ -320,13 +754,174 @@ def evaluate_gate_access(match: DetectionMatch, settings: dict) -> dict:
         "reason": "OK",
         "detail": " | ".join(parts),
         "ble_distance_m": ble_dist,
+        "ble_rssi": ble_rssi,
+        "ble_auth_method": ble_method,
         "face_distance_m": face_dist,
     }
 
 
-def handle_access_wait(match: DetectionMatch, evaluation: dict) -> None:
-    mpu_leds.trigger_wait()
-    _safe_bridge_call("proximity_wait")
+def _on_pending_proximity_timeout(expired_session: dict) -> None:
+    """Deny access cleanly when the 30s mobile proximity window expires without valid BLE RSSI verification."""
+    if mpu_leds.get_state() in ("UNLOCKED", "DENIED"):
+        return
+    win = int(round(float(expired_session.get("window_sec", DEFAULT_PROXIMITY_WINDOW_SEC))))
+    name = str(expired_session.get("name") or "Unknown")
+    role = str(expired_session.get("role") or "Resident")
+    conf = float(expired_session.get("confidence") or 0.0)
+    uid = expired_session.get("user_id")
+    face_dist = expired_session.get("face_distance_m")
+    ble_dist = expired_session.get("last_ble_distance_m")
+    ble_reason = str(expired_session.get("last_ble_reason") or "WAITING_NEW_SIGNAL")
+    source = str(expired_session.get("source") or "usb_camera")
+
+    if ble_reason == "OUT_OF_RANGE" and ble_dist is not None:
+        detail = f"Proximity timed out after {win}s (phone stayed out of range at {ble_dist:.2f}m)"
+    elif expired_session.get("phone_tap_received"):
+        detail = f"Proximity timed out after {win}s (phone tap received but no in-range BLE RSSI measured)"
+    else:
+        detail = f"Proximity verification timed out after {win}s without valid phone token & BLE RSSI"
+
+    synth_match = _session_to_detection_match(expired_session, granted=False)
+    eval_payload = {
+        "decision": "DENIED",
+        "reason": "PROXIMITY_TIMEOUT",
+        "detail": detail,
+        "ble_distance_m": ble_dist,
+        "ble_rssi": expired_session.get("last_ble_rssi"),
+        "ble_auth_method": expired_session.get("last_ble_auth_method"),
+        "face_distance_m": face_dist,
+    }
+    logger.warning(f"30s proximity verification timed out for {name}: {detail}")
+    handle_access_decision(synth_match, source=source, evaluation=eval_payload)
+
+
+def _session_to_detection_match(session: dict, granted: bool) -> DetectionMatch:
+    uid = session.get("user_id")
+    return DetectionMatch(
+        name=str(session.get("name") or "Unknown"),
+        user_id=int(uid) if uid is not None else None,
+        role=str(session.get("role") or "Resident"),
+        ble_mac=None,
+        confidence=float(session.get("confidence") or 0.0),
+        det_score=0.0,
+        box=(0, 0, 0, 0),
+        granted=granted,
+        estimated_distance_m=session.get("face_distance_m"),
+    )
+
+
+pending_mgr = PendingVerificationManager(on_timeout_fn=_on_pending_proximity_timeout)
+
+
+def _complete_verified_access(session: dict, verdict, source: str) -> tuple[dict, dict]:
+    """Unlock door and emit logs/events once both Step 1 Face and Step 2 BLE RSSI proximity succeed."""
+    face_dist = session.get("face_distance_m")
+    parts = [f"BLE {verdict.distance_m:.2f}m"]
+    if verdict.smooth_rssi is not None:
+        parts[0] += f" ({verdict.smooth_rssi:.0f} dBm)"
+    if verdict.auth_method:
+        parts.append(verdict.auth_method)
+    if face_dist is not None:
+        parts.append(f"Face {face_dist:.2f}m")
+    eval_payload = {
+        "decision": "GRANTED",
+        "reason": "OK",
+        "detail": " | ".join(parts),
+        "ble_distance_m": verdict.distance_m,
+        "ble_rssi": verdict.smooth_rssi,
+        "ble_auth_method": verdict.auth_method,
+        "face_distance_m": face_dist,
+    }
+    synth_match = _session_to_detection_match(session, granted=True)
+    log_entry = handle_access_decision(synth_match, source=source, evaluation=eval_payload)
+    return log_entry, mpu_leds.get_countdown_info()
+
+
+def _try_complete_pending_on_ble(res: dict) -> dict | None:
+    """When a fresh authorized BLE sighting arrives, immediately evaluate/unlock any matching 30s session."""
+    if not res.get("authorized") or res.get("user_id") is None:
+        return None
+    uid = int(res["user_id"])
+    snap = pending_mgr.get_snapshot()
+    if not snap.get("active") or int(snap.get("user_id") or -1) != uid:
+        return None
+    if mpu_leds.get_state() in ("UNLOCKED", "DENIED"):
+        return None
+
+    settings = db.get_settings()
+    verdict = proximity.check_user(
+        uid,
+        max_distance_m=settings["max_proximity_m"],
+        ttl_sec=settings["proximity_ttl_sec"],
+        min_seen_mono=snap.get("started_mono"),
+    )
+    if verdict.in_range:
+        session = pending_mgr.consume(session_id=snap["session_id"])
+        if session is None:
+            return None
+        log_entry, cd_info = _complete_verified_access(session, verdict, source="face+ble")
+        return {"unlocked": True, "log": log_entry, "countdown": cd_info}
+
+    msg = (
+        f"Phone BLE detected at {verdict.distance_m:.2f}m ({verdict.smooth_rssi:.0f} dBm) — "
+        f"step within {settings['max_proximity_m']:.2f}m"
+        if verdict.distance_m is not None and verdict.smooth_rssi is not None
+        else snap.get("detail", "")
+    )
+    updated_snap = pending_mgr.update_ble_feedback(
+        user_id=uid,
+        reason=verdict.reason,
+        distance_m=verdict.distance_m,
+        rssi=verdict.smooth_rssi,
+        auth_method=verdict.auth_method,
+        detail=msg,
+    )
+    if updated_snap is not None:
+        ui.send_message(
+            "gate_event",
+            {
+                "decision": "WAIT_PROXIMITY",
+                "name": updated_snap["name"],
+                "role": updated_snap["role"],
+                "confidence": updated_snap["confidence"],
+                "reason": verdict.reason,
+                "detail": msg,
+                "ble_distance_m": verdict.distance_m,
+                "ble_rssi": verdict.smooth_rssi,
+                "ble_auth_method": verdict.auth_method,
+                "face_distance_m": updated_snap.get("face_distance_m"),
+                "pending_verification": updated_snap,
+                "source": "ble_scanner",
+            },
+        )
+    return {"unlocked": False, "reason": verdict.reason}
+
+
+def handle_access_wait(
+    match: DetectionMatch,
+    evaluation: dict,
+    source: str = "usb_camera",
+) -> dict | None:
+    settings = db.get_settings()
+    pending_snap = None
+    if evaluation.get("decision") == "WAIT_PROXIMITY" and match.user_id is not None:
+        window_sec = float(settings.get("proximity_window_sec", DEFAULT_PROXIMITY_WINDOW_SEC))
+        pending_snap, is_new = pending_mgr.start_or_refresh(
+            match=match,
+            source=source,
+            window_sec=window_sec,
+            detail=evaluation.get("detail", ""),
+        )
+        if is_new:
+            proximity.reset_user_tracking(int(match.user_id))
+        if is_new or mpu_leds.get_state() != "WAIT_PROXIMITY":
+            rem_sec = float(pending_snap.get("remaining_sec") or window_sec)
+            mpu_leds.trigger_wait(duration_sec=rem_sec)
+            _safe_bridge_call("proximity_wait")
+    else:
+        mpu_leds.trigger_wait(duration_sec=3.0)
+        _safe_bridge_call("proximity_wait")
+
     ui.send_message(
         "gate_event",
         {
@@ -337,20 +932,43 @@ def handle_access_wait(match: DetectionMatch, evaluation: dict) -> None:
             "reason": evaluation.get("reason", ""),
             "detail": evaluation.get("detail", ""),
             "ble_distance_m": evaluation.get("ble_distance_m"),
+            "ble_rssi": evaluation.get("ble_rssi"),
+            "ble_auth_method": evaluation.get("ble_auth_method"),
             "face_distance_m": evaluation.get("face_distance_m"),
-            "source": "usb_camera",
+            "pending_verification": pending_snap or pending_mgr.get_snapshot(),
+            "source": source,
         },
     )
+    return pending_snap
 
 
-def _trigger_mcu_unlock(user_name: str, confidence: float) -> tuple[str | None, dict]:
-    """Start welcome animation + 5s closing countdown synchronously on MCU and MPU LEDs."""
-    intro_ms, total_ms = _estimate_unlock_timings(user_name)
-    mpu_leds.trigger_unlock(total_ms, intro_ms=intro_ms)
+def _trigger_mcu_unlock(
+    user_name: str,
+    confidence: float,
+    unlock_duration_ms: int | None = None,
+) -> tuple[str | None, dict]:
+    """Start welcome animation + configured closing countdown synchronously on MCU and MPU LEDs."""
+    if unlock_duration_ms is None:
+        unlock_duration_ms = int(db.get_settings().get("unlock_duration_ms", DEFAULT_UNLOCK_DURATION_MS))
+    intro_ms, hold_ms, total_ms = _estimate_unlock_timings(user_name, countdown_ms=unlock_duration_ms)
+    mpu_leds.trigger_unlock(total_ms, intro_ms=intro_ms, countdown_ms=hold_ms, user_name=user_name)
     score_pct = int(round(max(0.0, min(1.0, float(confidence))) * 100))
     _safe_bridge_call("set_match_score", score_pct)
     res = _safe_bridge_call("unlock_door", user_name, total_ms)
     return res, mpu_leds.get_countdown_info()
+
+
+def _trigger_mcu_deny(user_name: str | None = None) -> tuple[str | None, dict]:
+    """Hold solid Red LEDs through momentary alert intro + 10s denied countdown on MCU and MPU."""
+    intro_ms, hold_ms, total_ms = _estimate_deny_timings(DEFAULT_DENY_COUNTDOWN_MS)
+    mpu_leds.trigger_deny(
+        duration_ms=total_ms,
+        intro_ms=intro_ms,
+        countdown_ms=hold_ms,
+        user_name=user_name,
+    )
+    res = _safe_bridge_call("deny_access")
+    return res, mpu_leds.get_deny_countdown_info()
 
 
 def handle_access_decision(
@@ -358,6 +976,7 @@ def handle_access_decision(
     source: str,
     evaluation: dict | None = None,
 ) -> dict:
+    pending_mgr.clear()
     settings = db.get_settings()
     granted = (
         evaluation["decision"] == "GRANTED"
@@ -368,12 +987,14 @@ def handle_access_decision(
     reason = evaluation.get("reason", "") if evaluation is not None else ""
 
     if granted:
-        _, cd_info = _trigger_mcu_unlock(match.name, match.confidence)
+        _, cd_info = _trigger_mcu_unlock(
+            match.name,
+            match.confidence,
+            unlock_duration_ms=int(settings.get("unlock_duration_ms", DEFAULT_UNLOCK_DURATION_MS)),
+        )
         decision = "GRANTED"
     else:
-        mpu_leds.trigger_deny()
-        _safe_bridge_call("deny_access")
-        cd_info = None
+        _, cd_info = _trigger_mcu_deny(match.name)
         decision = "DENIED"
 
     log_entry = db.log_access(
@@ -395,7 +1016,10 @@ def handle_access_decision(
             "detail": detail,
             "countdown": cd_info,
             "ble_distance_m": evaluation.get("ble_distance_m") if evaluation else None,
+            "ble_rssi": evaluation.get("ble_rssi") if evaluation else None,
+            "ble_auth_method": evaluation.get("ble_auth_method") if evaluation else None,
             "face_distance_m": evaluation.get("face_distance_m") if evaluation else match.estimated_distance_m,
+            "pending_verification": pending_mgr.get_snapshot(),
             "source": source,
             "timestamp": log_entry["created_at"],
         },
@@ -410,6 +1034,7 @@ camera_worker = CameraWorker(
     on_access_decision_fn=handle_access_decision,
     evaluate_access_fn=evaluate_gate_access,
     on_access_wait_fn=handle_access_wait,
+    get_gate_state_fn=mpu_leds.get_state,
 )
 
 
@@ -431,6 +1056,8 @@ async def api_health():
         "mcu_lock_status": mcu_status or mpu_leds.get_state(),
         "mcu_gate_phase": mcu_phase or mpu_leds.get_state(),
         "door_countdown": mpu_leds.get_countdown_info(),
+        "deny_countdown": mpu_leds.get_deny_countdown_info(),
+        "pending_verification": pending_mgr.get_snapshot(),
         "camera": cam_status,
         "settings": settings,
         "ble_proximity": proximity.get_status(
@@ -442,16 +1069,20 @@ async def api_health():
 
 
 async def api_auth_login(request: Request):
-    body = await request.json()
+    client_key = request.client.host if request.client and request.client.host else "unknown"
+    _login_limiter.check_allowed(client_key)
+    body = await _read_json_dict(request)
     pin = str(body.get("pin", "")).strip()
     if not db.verify_admin_pin(pin):
+        _login_limiter.record_failure(client_key)
         raise HTTPException(status_code=401, detail="Invalid Admin PIN.")
+    _login_limiter.record_success(client_key)
     return {"token": _issue_admin_token(), "expires_in_sec": TOKEN_TTL_SEC}
 
 
 async def api_auth_change_pin(request: Request):
     _require_admin(request)
-    body = await request.json()
+    body = await _read_json_dict(request)
     new_pin = str(body.get("new_pin", "")).strip()
     if len(new_pin) < 4:
         raise HTTPException(status_code=400, detail="PIN must be at least 4 characters.")
@@ -491,7 +1122,7 @@ def _enroll_frame(
 
 async def api_enroll_user(request: Request):
     _require_admin(request)
-    body = await request.json()
+    body = await _read_json_dict(request)
     name = str(body.get("name", "")).strip()
     role = str(body.get("role", "Resident")).strip() or "Resident"
     ble_mac = body.get("ble_mac")
@@ -514,7 +1145,7 @@ async def api_enroll_user(request: Request):
 async def api_enroll_usb_camera(request: Request):
     """Capture a clean frame directly from the UNO Q USB webcam and enroll the user."""
     _require_admin(request)
-    body = await request.json()
+    body = await _read_json_dict(request)
     name = str(body.get("name", "")).strip()
     role = str(body.get("role", "Resident")).strip() or "Resident"
     ble_mac = body.get("ble_mac")
@@ -535,7 +1166,7 @@ async def api_enroll_usb_camera(request: Request):
 
 async def api_toggle_user(user_id: int, request: Request):
     _require_admin(request)
-    body = await request.json()
+    body = await _read_json_dict(request)
     is_active = bool(body.get("is_active", True))
     updated = db.set_user_active(user_id, is_active)
     if updated is None:
@@ -573,20 +1204,84 @@ async def api_user_embeddings(user_id: int, request: Request):
     return data
 
 
-async def api_personnel_page():
-    page_path = APP_DIR / "assets" / "personnel.html"
+def _serve_text_asset(
+    filename: str,
+    missing_detail: str,
+    media_type: str = "text/html; charset=utf-8",
+) -> Response:
+    page_path = APP_DIR / "assets" / filename
     if not page_path.exists():
-        raise HTTPException(status_code=404, detail="Personnel page not found.")
+        raise HTTPException(status_code=404, detail=missing_detail)
     return Response(
         content=page_path.read_text(encoding="utf-8"),
-        media_type="text/html; charset=utf-8",
+        media_type=media_type,
         headers={"Cache-Control": "no-store"},
     )
 
 
+async def api_squares_terminal_js():
+    return _serve_text_asset(
+        "squares-terminal.js",
+        "Squares terminal script not found.",
+        media_type="application/javascript; charset=utf-8",
+    )
+
+
+async def api_beui_pills_css():
+    return _serve_text_asset(
+        "beui-pills.css",
+        "Button stylesheet not found.",
+        media_type="text/css; charset=utf-8",
+    )
+
+
+async def api_beui_pills_js():
+    return _serve_text_asset(
+        "beui-pills.js",
+        "Pill tabs script not found.",
+        media_type="application/javascript; charset=utf-8",
+    )
+
+
+async def api_dotted_waves_js():
+    return _serve_text_asset(
+        "dotted-waves.js",
+        "Dotted waves script not found.",
+        media_type="application/javascript; charset=utf-8",
+    )
+
+
+async def api_spectral_tiles_js():
+    return _serve_text_asset(
+        "spectral-tiles.js",
+        "Spectral tiles script not found.",
+        media_type="application/javascript; charset=utf-8",
+    )
+
+
+async def api_stipple_gradient_js():
+    return _serve_text_asset(
+        "stipple-gradient.js",
+        "Stipple gradient script not found.",
+        media_type="application/javascript; charset=utf-8",
+    )
+
+
+async def api_personnel_page():
+    return _serve_text_asset("personnel.html", "Personnel page not found.")
+
+
+async def api_logs_page():
+    return _serve_text_asset("logs.html", "Logs page not found.")
+
+
+async def api_admin_page():
+    return _serve_text_asset("admin.html", "Admin page not found.")
+
+
 async def api_verify_image(request: Request):
     """Run live YuNet+SFace face verification (+ Phase 2 proximity/distance checks) on a frame."""
-    body = await request.json()
+    body = await _read_json_dict(request)
     image_b64 = str(body.get("image_base64", "")).strip()
     if not image_b64:
         raise HTTPException(status_code=400, detail="image_base64 is required.")
@@ -621,8 +1316,36 @@ async def api_verify_image(request: Request):
         else max(matches, key=lambda m: m.confidence)
     )
     evaluation = evaluate_gate_access(best, settings)
-    # Single-frame HTTP check resolves waiting states to DENIED with explicit reason
-    if evaluation["decision"] in ("WAIT_PROXIMITY", "WAIT_DISTANCE"):
+    if evaluation["decision"] == "WAIT_PROXIMITY":
+        pending_snap = handle_access_wait(best, evaluation, source="web_camera")
+        return {
+            "faces_detected": len(matches),
+            "decision": "WAIT_PROXIMITY",
+            "reason": evaluation.get("reason", ""),
+            "detail": evaluation.get("detail", ""),
+            "name": best.name,
+            "role": best.role,
+            "confidence": round(best.confidence, 4),
+            "threshold": settings["similarity_threshold"],
+            "ble_distance_m": evaluation.get("ble_distance_m"),
+            "ble_rssi": evaluation.get("ble_rssi"),
+            "face_distance_m": evaluation.get("face_distance_m"),
+            "pending_verification": pending_snap,
+            "countdown": mpu_leds.get_countdown_info(),
+            "matches": [
+                {
+                    "name": m.name,
+                    "confidence": round(m.confidence, 4),
+                    "granted": m.granted,
+                    "estimated_distance_m": m.estimated_distance_m,
+                    "box": list(m.box),
+                }
+                for m in matches
+            ],
+        }
+
+    # Single-frame still check resolves camera distance prompt to DENIED
+    if evaluation["decision"] == "WAIT_DISTANCE":
         evaluation = dict(evaluation, decision="DENIED")
     log_entry = handle_access_decision(best, source="web_camera", evaluation=evaluation)
     return {
@@ -636,7 +1359,11 @@ async def api_verify_image(request: Request):
         "threshold": settings["similarity_threshold"],
         "ble_distance_m": evaluation.get("ble_distance_m"),
         "face_distance_m": evaluation.get("face_distance_m"),
-        "countdown": mpu_leds.get_countdown_info() if log_entry["decision"] == "GRANTED" else None,
+        "countdown": (
+            mpu_leds.get_countdown_info()
+            if log_entry["decision"] == "GRANTED"
+            else mpu_leds.get_deny_countdown_info()
+        ),
         "matches": [
             {
                 "name": m.name,
@@ -650,25 +1377,36 @@ async def api_verify_image(request: Request):
     }
 
 
-async def api_logs(limit: int = 25):
-    return {"logs": db.list_logs(limit=limit)}
+async def api_logs(
+    limit: int = 30,
+    decision: str | None = None,
+    source: str | None = None,
+    q: str | None = None,
+):
+    return {
+        "logs": db.list_logs(limit=limit, decision=decision, source=source, search=q),
+    }
 
 
 async def api_update_settings(request: Request):
     _require_admin(request)
-    body = await request.json()
-    updated = db.update_settings(
-        similarity_threshold=body.get("similarity_threshold"),
-        unlock_duration_ms=body.get("unlock_duration_ms"),
-        ble_required=body.get("ble_required"),
-        ble_strict_dynamic=body.get("ble_strict_dynamic"),
-        max_proximity_m=body.get("max_proximity_m"),
-        proximity_ttl_sec=body.get("proximity_ttl_sec"),
-        path_loss_n=body.get("path_loss_n"),
-        face_distance_required=body.get("face_distance_required"),
-        max_face_distance_m=body.get("max_face_distance_m"),
-        camera_focal_px=body.get("camera_focal_px"),
-    )
+    body = await _read_json_dict(request)
+    try:
+        updated = db.update_settings(
+            similarity_threshold=body.get("similarity_threshold"),
+            unlock_duration_ms=body.get("unlock_duration_ms"),
+            ble_required=body.get("ble_required"),
+            ble_strict_dynamic=body.get("ble_strict_dynamic"),
+            max_proximity_m=body.get("max_proximity_m"),
+            proximity_ttl_sec=body.get("proximity_ttl_sec"),
+            proximity_window_sec=body.get("proximity_window_sec"),
+            path_loss_n=body.get("path_loss_n"),
+            face_distance_required=body.get("face_distance_required"),
+            max_face_distance_m=body.get("max_face_distance_m"),
+            camera_focal_px=body.get("camera_focal_px"),
+        )
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"settings": updated}
 
 
@@ -689,18 +1427,21 @@ def _handle_ble_sighting(body: dict) -> dict:
     )
     if res.get("authorized"):
         ui.send_message("proximity_event", res)
+        pending_res = _try_complete_pending_on_ble(res)
+        if pending_res is not None:
+            res = dict(res, pending_outcome=pending_res)
     return res
 
 
 async def api_ble_sighting(request: Request):
     _require_ble_bridge(request)
-    body = await request.json()
+    body = await _read_json_dict(request)
     return _handle_ble_sighting(body)
 
 
 async def api_ble_heartbeat(request: Request):
     _require_ble_bridge(request)
-    body = await request.json()
+    body = await _read_json_dict(request, allow_empty=True)
     adapter = str(body.get("adapter") or "hci0")
     proximity.record_scanner_heartbeat(adapter=adapter)
     return {"ok": True, "adapter": adapter}
@@ -708,13 +1449,13 @@ async def api_ble_heartbeat(request: Request):
 
 async def api_ble_test_sighting(request: Request):
     _require_admin(request)
-    body = await request.json()
+    body = await _read_json_dict(request)
     return _handle_ble_sighting(body)
 
 
 async def api_phone_challenge(request: Request):
     """Issue a short-lived one-time BLE advertising nonce for an enrolled user's phone app."""
-    body = await request.json()
+    body = await _read_json_dict(request)
     try:
         user_id = int(body.get("user_id"))
     except (TypeError, ValueError) as exc:
@@ -737,8 +1478,12 @@ async def api_phone_challenge(request: Request):
         secret = str(user.get("ble_secret") or "")
         if not secret:
             raise HTTPException(status_code=403, detail="User BLE secret not provisioned.")
+        try:
+            secret_bytes = bytes.fromhex(secret)
+        except ValueError as exc:
+            raise HTTPException(status_code=403, detail="User BLE secret is invalid.") from exc
         expected = hmac.new(
-            bytes.fromhex(secret),
+            secret_bytes,
             f"challenge:{user_id}:{ts}".encode("utf-8"),
             hashlib.sha256,
         ).hexdigest()
@@ -781,7 +1526,11 @@ def _verify_phone_request(request: Request) -> dict:
         raise HTTPException(status_code=403, detail="User BLE secret not provisioned.")
 
     msg = f"{request.method.upper()}:{request.url.path}:{ts}".encode("utf-8")
-    expected = hmac.new(bytes.fromhex(secret), msg, hashlib.sha256).hexdigest()
+    try:
+        secret_bytes = bytes.fromhex(secret)
+    except ValueError as exc:
+        raise HTTPException(status_code=403, detail="User BLE secret is invalid.") from exc
+    expected = hmac.new(secret_bytes, msg, hashlib.sha256).hexdigest()
     if not hmac.compare_digest(sig, expected):
         raise HTTPException(status_code=401, detail="Invalid phone request signature.")
     return user
@@ -855,9 +1604,170 @@ async def api_phone_status(request: Request):
         "ble_required": settings["ble_required"],
         "ble_strict_dynamic": settings["ble_strict_dynamic"],
         "unlock_duration_ms": settings["unlock_duration_ms"],
+        "proximity_window_sec": settings["proximity_window_sec"],
         "proximity": prox,
+        "pending_verification": pending_mgr.get_snapshot(),
         "door_countdown": mpu_leds.get_countdown_info(),
         "server_time_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+
+
+def _authenticate_phone_tap_user(request: Request, body: dict) -> dict:
+    """Authenticate phone proximity-tap using HMAC headers or enrolled user_id + BLE token."""
+    has_hmac_headers = all(
+        request.headers.get(h) for h in ("X-Phone-User-Id", "X-Phone-Timestamp", "X-Phone-Signature")
+    )
+    if has_hmac_headers:
+        return _verify_phone_request(request)
+
+    try:
+        user_id = int(body.get("user_id"))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=401, detail="Phone HMAC headers or valid user_id + token required.") from exc
+
+    raw_token = str(body.get("token") or request.headers.get("X-Phone-Token") or "").strip()
+    if raw_token.upper().startswith("AG:"):
+        raw_token = raw_token[3:].strip()
+    if not raw_token:
+        raise HTTPException(status_code=401, detail="Phone token is required.")
+
+    user = db.get_user(user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found.")
+    if not user["is_active"]:
+        raise HTTPException(status_code=403, detail="User account is deactivated.")
+
+    settings = db.get_settings()
+    token_ok = False
+    try:
+        payload_bytes = bytes.fromhex(raw_token)
+        creds = {c.user_id: c for c in db.load_ble_credentials()}
+        matched_uid = verify_rotating_ble_payload(payload_bytes, creds)
+        if matched_uid is not None and int(matched_uid) == int(user["id"]):
+            token_ok = True
+    except ValueError:
+        pass
+
+    if not token_ok and not settings.get("ble_strict_dynamic"):
+        stored_tok = str(user.get("ble_token") or "").strip().lower()
+        if stored_tok and hmac.compare_digest(raw_token.lower(), stored_tok):
+            token_ok = True
+
+    if not token_ok:
+        raise HTTPException(status_code=401, detail="Invalid or expired phone token.")
+    return user
+
+
+async def api_phone_proximity_tap(request: Request):
+    """Receive Step-2 mobile button tap within 30s and unlock ONLY if fresh BLE RSSI is in range."""
+    body = await _read_json_dict(request, allow_empty=True)
+    user = _authenticate_phone_tap_user(request, body)
+    uid = int(user["id"])
+
+    snap = pending_mgr.get_snapshot()
+    if not snap.get("active"):
+        return JSONResponse(
+            status_code=409,
+            content={
+                "ok": False,
+                "unlocked": False,
+                "reason": "NO_PENDING_VERIFICATION",
+                "detail": "No active 30-second face verification session. Verify your face at the camera first.",
+            },
+        )
+    if int(snap.get("user_id") or -1) != uid:
+        return JSONResponse(
+            status_code=403,
+            content={
+                "ok": False,
+                "unlocked": False,
+                "reason": "USER_MISMATCH",
+                "detail": f"Phone credentials belong to {user['name']}, not face-verified user {snap['name']}.",
+            },
+        )
+
+    pending_mgr.mark_phone_tap(uid)
+    settings = db.get_settings()
+    verdict = proximity.check_user(
+        user_id=uid,
+        max_distance_m=settings["max_proximity_m"],
+        ttl_sec=settings["proximity_ttl_sec"],
+        min_seen_mono=snap.get("started_mono"),
+    )
+
+    if not verdict.in_range:
+        if verdict.reason == "OUT_OF_RANGE" and verdict.distance_m is not None:
+            detail = (
+                f"Phone token verified, but BLE RSSI is out of range ({verdict.distance_m:.2f}m, "
+                f"{verdict.smooth_rssi:.0f} dBm; max {settings['max_proximity_m']:.2f}m)."
+            )
+        else:
+            detail = (
+                f"Phone token verified; awaiting fresh BLE RSSI measurement on hci0 within "
+                f"{settings['max_proximity_m']:.2f}m ({verdict.reason})."
+            )
+        updated_snap = pending_mgr.update_ble_feedback(
+            user_id=uid,
+            reason=verdict.reason,
+            distance_m=verdict.distance_m,
+            rssi=verdict.smooth_rssi,
+            auth_method="phone_tap",
+            detail=detail,
+        )
+        ui.send_message(
+            "gate_event",
+            {
+                "decision": "WAIT_PROXIMITY",
+                "name": snap["name"],
+                "role": snap["role"],
+                "confidence": snap["confidence"],
+                "reason": verdict.reason,
+                "detail": detail,
+                "ble_distance_m": verdict.distance_m,
+                "ble_rssi": verdict.smooth_rssi,
+                "ble_auth_method": verdict.auth_method,
+                "face_distance_m": snap.get("face_distance_m"),
+                "pending_verification": updated_snap or snap,
+                "source": "phone_tap",
+            },
+        )
+        return JSONResponse(
+            status_code=409,
+            content={
+                "ok": False,
+                "unlocked": False,
+                "reason": verdict.reason,
+                "detail": detail,
+                "ble_distance_m": verdict.distance_m,
+                "smooth_rssi": verdict.smooth_rssi,
+                "pending_verification": updated_snap or snap,
+            },
+        )
+
+    session = pending_mgr.consume(session_id=snap["session_id"])
+    if session is None:
+        return JSONResponse(
+            status_code=409,
+            content={
+                "ok": False,
+                "unlocked": False,
+                "reason": "SESSION_CONSUMED",
+                "detail": "Verification session already completed or expired.",
+            },
+        )
+
+    log_entry, cd_info = _complete_verified_access(session, verdict, source="phone_tap+ble")
+    return {
+        "ok": True,
+        "unlocked": True,
+        "decision": "GRANTED",
+        "user_id": uid,
+        "name": user["name"],
+        "ble_distance_m": verdict.distance_m,
+        "smooth_rssi": verdict.smooth_rssi,
+        "auth_method": f"tap+{verdict.auth_method}",
+        "countdown": cd_info,
+        "log": log_entry,
     }
 
 
@@ -904,14 +1814,17 @@ async def api_user_pairing_qr(user_id: int, request: Request):
 
 async def api_update_user_ble(user_id: int, request: Request):
     _require_admin(request)
-    body = await request.json()
-    updated = db.update_user_ble(
-        user_id=user_id,
-        ble_mac=body.get("ble_mac"),
-        clear_mac=bool(body.get("clear_mac", False)),
-        tx_power_1m=body.get("tx_power_1m"),
-        rotate_credentials=bool(body.get("rotate_credentials", False)),
-    )
+    body = await _read_json_dict(request)
+    try:
+        updated = db.update_user_ble(
+            user_id=user_id,
+            ble_mac=body.get("ble_mac"),
+            clear_mac=bool(body.get("clear_mac", False)),
+            tx_power_1m=body.get("tx_power_1m"),
+            rotate_credentials=bool(body.get("rotate_credentials", False)),
+        )
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if updated is None:
         raise HTTPException(status_code=404, detail="User not found.")
     refresh_gallery()
@@ -920,8 +1833,16 @@ async def api_update_user_ble(user_id: int, request: Request):
 
 async def api_start_ble_calibration(user_id: int, request: Request):
     _require_admin(request)
-    body = await request.json() if await request.body() else {}
-    duration_sec = float(body.get("duration_sec", 6.0))
+    body = await _read_json_dict(request, allow_empty=True)
+    raw_dur = body.get("duration_sec", 6.0)
+    if isinstance(raw_dur, bool):
+        raise HTTPException(status_code=400, detail="duration_sec must be a finite number.")
+    try:
+        duration_sec = float(raw_dur)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="duration_sec must be a finite number.") from exc
+    if not math.isfinite(duration_sec):
+        raise HTTPException(status_code=400, detail="duration_sec must be a finite number.")
     try:
         return proximity.start_calibration(user_id, duration_sec=duration_sec)
     except ValueError as exc:
@@ -937,6 +1858,7 @@ async def api_get_ble_calibration(user_id: int, request: Request):
 
 async def api_door_unlock(request: Request):
     _require_admin(request)
+    pending_mgr.clear()
     res, cd_info = _trigger_mcu_unlock("Admin", 1.0)
     db.log_access(None, "Admin Manual Unlock", 1.0, "admin_override", "GRANTED")
     ui.send_message(
@@ -955,6 +1877,7 @@ async def api_door_unlock(request: Request):
 
 async def api_door_lock(request: Request):
     _require_admin(request)
+    pending_mgr.clear()
     mpu_leds.set_standby()
     res = _safe_bridge_call("lock_now")
     ui.send_message(
@@ -979,6 +1902,9 @@ async def api_camera_start(request: Request):
 
 async def api_camera_stop(request: Request):
     _require_admin(request)
+    pending_mgr.clear()
+    if mpu_leds.get_state() == "WAIT_PROXIMITY":
+        mpu_leds.set_standby()
     status = camera_worker.set_enabled(False)
     _safe_bridge_call("set_camera_paused", 1)
     logger.info("USB camera capture stopped from dashboard.")
@@ -1014,6 +1940,14 @@ def api_stream():
     )
 
 
+ui.expose_api("GET", "/assets/squares-terminal.js", api_squares_terminal_js)
+ui.expose_api("GET", "/assets/beui-pills.css", api_beui_pills_css)
+ui.expose_api("GET", "/assets/beui-pills.js", api_beui_pills_js)
+ui.expose_api("GET", "/assets/dotted-waves.js", api_dotted_waves_js)
+ui.expose_api("GET", "/assets/spectral-tiles.js", api_spectral_tiles_js)
+ui.expose_api("GET", "/assets/stipple-gradient.js", api_stipple_gradient_js)
+ui.expose_api("GET", "/logs", api_logs_page)
+ui.expose_api("GET", "/admin", api_admin_page)
 ui.expose_api("GET", "/personnel", api_personnel_page)
 ui.expose_api("GET", "/api/health", api_health)
 ui.expose_api("POST", "/api/auth/login", api_auth_login)
@@ -1042,6 +1976,7 @@ ui.expose_api("GET", "/api/phone/profile", api_phone_profile)
 ui.expose_api("GET", "/api/phone/photo", api_phone_photo)
 ui.expose_api("GET", "/api/phone/logs", api_phone_logs)
 ui.expose_api("GET", "/api/phone/status", api_phone_status)
+ui.expose_api("POST", "/api/phone/proximity-tap", api_phone_proximity_tap)
 ui.expose_api("POST", "/api/door/unlock", api_door_unlock)
 ui.expose_api("POST", "/api/door/lock", api_door_lock)
 ui.expose_api("GET", "/api/frame.jpg", api_frame)
@@ -1054,7 +1989,9 @@ def main():
     try:
         App.run()
     finally:
+        pending_mgr.stop()
         camera_worker.stop()
+        mpu_leds.stop()
 
 
 if __name__ == "__main__":

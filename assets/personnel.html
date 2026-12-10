@@ -6,16 +6,16 @@
   <title>Authorized Personnel — UNO Q Face Access Gate</title>
   <style>
     :root {
-      --bg: #ffffff;
-      --card: #ffffff;
-      --surface: #f6f8fa;
-      --border: #d0d7de;
-      --text: #1f2328;
-      --muted: #59636e;
-      --accent: #2563eb;
-      --green: #16a34a;
-      --red: #dc2626;
-      --amber: #b45309;
+      --bg: #0a0a0a;
+      --card: rgba(12, 14, 18, 0.78);
+      --surface: rgba(5, 8, 12, 0.45);
+      --border: rgba(255, 255, 255, 0.14);
+      --text: #f8fafc;
+      --muted: #e2e8f0;
+      --accent: #3b82f6;
+      --green: #4ade80;
+      --red: #f87171;
+      --amber: #fbbf24;
     }
     * { box-sizing: border-box; }
     body {
@@ -24,6 +24,20 @@
       background: var(--bg);
       color: var(--text);
       line-height: 1.5;
+      min-height: 100vh;
+    }
+    #spectral-tiles-bg {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 0;
+      pointer-events: none;
+      display: block;
+    }
+    header, main {
+      position: relative;
+      z-index: 1;
     }
     header {
       padding: 16px 24px;
@@ -33,13 +47,14 @@
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      background: #ffffff;
+      background: rgba(10, 12, 16, 0.84);
+      backdrop-filter: blur(10px);
     }
     h1 { margin: 0; font-size: 1.25rem; }
     main {
-      max-width: 1200px;
-      margin: 22px auto;
-      padding: 0 20px 36px;
+      max-width: 1280px;
+      margin: 24px auto;
+      padding: 0 28px 36px;
     }
     .card {
       background: var(--card);
@@ -47,6 +62,7 @@
       border-radius: 10px;
       padding: 18px;
       margin-bottom: 18px;
+      backdrop-filter: blur(10px);
     }
     .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
     label { display: block; font-size: 0.85rem; color: var(--muted); margin: 10px 0 4px; }
@@ -55,7 +71,7 @@
       padding: 9px 11px;
       border-radius: 6px;
       border: 1px solid var(--border);
-      background: #ffffff;
+      background: rgba(15, 18, 26, 0.92);
       color: var(--text);
       font-size: 0.92rem;
     }
@@ -84,30 +100,28 @@
     .stats {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-      gap: 12px;
-      margin-bottom: 18px;
+      gap: 18px;
+      margin-bottom: 20px;
     }
     .stat-box {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 12px 14px;
+      padding: 15px 18px;
     }
-    .stat-label { font-size: 0.78rem; color: var(--muted); }
-    .stat-value { font-size: 1.35rem; font-weight: 700; margin-top: 2px; }
+    .stat-label { font-size: 0.78rem; color: var(--muted); font-weight: 600; text-transform: uppercase; }
+    .stat-value { font-size: 1.4rem; font-weight: 700; margin-top: 4px; }
 
     .grid {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-      gap: 16px;
+      gap: 20px;
     }
     .person-card {
       border: 1px solid var(--border);
       border-radius: 10px;
-      background: #ffffff;
+      background: rgba(14, 17, 23, 0.82);
       overflow: hidden;
       display: flex;
       flex-direction: column;
+      backdrop-filter: blur(10px);
     }
     .photo-wrap {
       width: 100%;
@@ -130,7 +144,8 @@
       width: 84px;
       height: 84px;
       border-radius: 50%;
-      background: #e5e7eb;
+      background: rgba(156, 164, 184, 0.16);
+      border: 1px solid var(--border);
       color: var(--text);
       display: flex;
       align-items: center;
@@ -142,7 +157,7 @@
       position: absolute;
       bottom: 8px;
       left: 8px;
-      background: rgba(255, 255, 255, 0.9);
+      background: rgba(10, 12, 16, 0.84);
       border: 1px solid var(--border);
       border-radius: 999px;
       padding: 2px 8px;
@@ -168,7 +183,8 @@
     .modal-backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(15, 23, 42, 0.45);
+      background: rgba(4, 6, 10, 0.72);
+      backdrop-filter: blur(4px);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -179,11 +195,12 @@
       width: min(760px, 100%);
       max-height: 85vh;
       overflow-y: auto;
-      background: #ffffff;
+      background: rgba(14, 17, 23, 0.94);
       border: 1px solid var(--border);
       border-radius: 10px;
       padding: 18px;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
+      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+      backdrop-filter: blur(12px);
     }
     .sample-block {
       background: var(--surface);
@@ -195,9 +212,10 @@
     .vec-pre {
       margin: 8px 0 0;
       padding: 10px;
-      background: #ffffff;
+      background: rgba(8, 10, 14, 0.92);
       border: 1px solid var(--border);
       border-radius: 6px;
+      color: #e2e8f0;
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-size: 0.78rem;
       line-height: 1.45;
@@ -207,12 +225,19 @@
       overflow-y: auto;
     }
   </style>
+  <link rel="stylesheet" href="/assets/beui-pills.css" />
 </head>
-<body>
+<body class="dark-surface">
+  <canvas id="spectral-tiles-bg" aria-hidden="true"></canvas>
   <header>
     <h1>Authorized Personnel Directory</h1>
     <div class="row">
-      <a href="/" class="nav-btn">&larr; Back to Gate Monitor</a>
+      <nav class="top-nav">
+        <a href="/" class="nav-btn">Live Gate</a>
+        <a href="/logs" class="nav-btn">Access Logs</a>
+        <a href="/personnel" class="nav-btn active">Authorized Personnel</a>
+        <a href="/admin" class="nav-btn">Admin &amp; Enroll</a>
+      </nav>
       <button type="button" id="btn-logout" class="secondary hidden" onclick="adminLogout()">Lock Admin</button>
     </div>
   </header>
@@ -252,7 +277,7 @@
           <input type="text" id="search-input" placeholder="Search by name, role, or BLE MAC..." oninput="renderUsers()" style="max-width: 340px;" />
           <div class="row">
             <button type="button" class="secondary" onclick="loadDirectory()">Refresh</button>
-            <a href="/" class="nav-btn">+ Enroll New Person</a>
+            <a href="/admin" class="nav-btn">+ Enroll New Person</a>
           </div>
         </div>
         <div id="dir-msg" class="msg"></div>
@@ -666,7 +691,12 @@
     function openBleModal(userId) {
       const user = allUsers.find(u => u.id === userId);
       if (!user) return;
+      if (calPollTimer) {
+        clearTimeout(calPollTimer);
+        calPollTimer = null;
+      }
       activeBleUserId = userId;
+      document.getElementById("btn-ble-cal").disabled = false;
       document.getElementById("ble-modal-title").textContent = `${user.name} — Phone BLE Provisioning`;
       document.getElementById("ble-modal-meta").textContent = `User #${user.id} (${user.role})`;
       document.getElementById("ble-service-uuid").textContent = bleServiceUuid;
@@ -688,6 +718,7 @@
         calPollTimer = null;
       }
       activeBleUserId = null;
+      document.getElementById("btn-ble-cal").disabled = false;
       document.getElementById("ble-qr-wrap").classList.add("hidden");
       document.getElementById("ble-modal").classList.add("hidden");
     }
@@ -773,6 +804,10 @@
       if (!activeBleUserId) return;
       const uid = activeBleUserId;
       const btn = document.getElementById("btn-ble-cal");
+      if (calPollTimer) {
+        clearTimeout(calPollTimer);
+        calPollTimer = null;
+      }
       btn.disabled = true;
       setMsg("ble-modal-msg", "Hold authorized phone 1.0 m away and tap BLE transmit for 6 seconds...");
       try {
@@ -782,22 +817,33 @@
         });
         const pollCal = async () => {
           if (activeBleUserId !== uid) return;
-          const st = await apiFetch(`/api/users/${uid}/ble/calibrate`);
-          if (st.status === "calibrating") {
-            setMsg("ble-modal-msg", `Calibrating... ${st.sample_count} sample(s), ${st.remaining_sec}s left`);
-            calPollTimer = setTimeout(pollCal, 800);
-          } else if (st.status === "completed") {
+          try {
+            const st = await apiFetch(`/api/users/${uid}/ble/calibrate`);
+            if (activeBleUserId !== uid) return;
+            if (st.status === "calibrating") {
+              setMsg("ble-modal-msg", `Calibrating... ${st.sample_count} sample(s), ${st.remaining_sec}s left`);
+              calPollTimer = setTimeout(pollCal, 800);
+            } else if (st.status === "completed") {
+              calPollTimer = null;
+              btn.disabled = false;
+              document.getElementById("ble-edit-tx").value = st.tx_power_1m;
+              setMsg("ble-modal-msg", `Calibrated @ 1m: ${st.tx_power_1m} dBm from ${st.sample_count} samples.`, "ok");
+              await loadDirectory();
+            } else {
+              calPollTimer = null;
+              btn.disabled = false;
+              setMsg("ble-modal-msg", `Calibration ended (${st.status}, ${st.sample_count} samples — need >= 3).`, "err");
+            }
+          } catch (err) {
+            if (activeBleUserId !== uid) return;
+            calPollTimer = null;
             btn.disabled = false;
-            document.getElementById("ble-edit-tx").value = st.tx_power_1m;
-            setMsg("ble-modal-msg", `Calibrated @ 1m: ${st.tx_power_1m} dBm from ${st.sample_count} samples.`, "ok");
-            await loadDirectory();
-          } else {
-            btn.disabled = false;
-            setMsg("ble-modal-msg", `Calibration ended (${st.status}, ${st.sample_count} samples — need >= 3).`, "err");
+            setMsg("ble-modal-msg", err.message || "Calibration polling failed.", "err");
           }
         };
         calPollTimer = setTimeout(pollCal, 900);
       } catch (err) {
+        calPollTimer = null;
         btn.disabled = false;
         setMsg("ble-modal-msg", err.message, "err");
       }
@@ -812,5 +858,40 @@
 
     renderViewState();
   </script>
+  <script src="/assets/spectral-tiles.js"></script>
+  <script>
+    if (window.initSpectralTiles) {
+      window.initSpectralTiles({
+        canvasId: "spectral-tiles-bg",
+        bgColor: "#0a0a0a",
+        glassColor: "#5ee887",
+        glowColor: "#a6ff8c",
+        lights: 4,
+        intensity: 1.65,
+        lightSize: 1.35,
+        edgeGlow: 0.65,
+        rim: 0.85,
+        frost: 0.69,
+        grain: 0.49,
+        fog: 0.51,
+        angle: 45,
+        tilt: 50,
+        perspective: 24,
+        zoom: 0.95,
+        gap: 0.06,
+        thickness: 0.12,
+        radius: 0.07,
+        bevel: 0.025,
+        density: 0.94,
+        scatter: 0.9,
+        heightVariance: 0.08,
+        speed: 1.0,
+        lift: 1.0,
+        lean: 1.0,
+        interactive: true
+      });
+    }
+  </script>
+  <script src="/assets/beui-pills.js"></script>
 </body>
 </html>

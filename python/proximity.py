@@ -36,8 +36,13 @@ def calculate_ble_distance_m(
     path_loss_n: float = DEFAULT_PATH_LOSS_N,
 ) -> float:
     """Estimate distance in meters via the log-distance path loss model."""
-    n = max(1.2, min(5.0, float(path_loss_n)))
-    exponent = (float(tx_power_1m) - float(rssi)) / (10.0 * n)
+    rssi_f = float(rssi)
+    tx_f = float(tx_power_1m)
+    n_f = float(path_loss_n)
+    if not (math.isfinite(rssi_f) and math.isfinite(tx_f) and math.isfinite(n_f)):
+        raise ValueError("RSSI, tx_power_1m, and path_loss_n must be finite numbers.")
+    n = max(1.2, min(5.0, n_f))
+    exponent = (tx_f - rssi_f) / (10.0 * n)
     # Clamp exponent before pow() to avoid overflow on corrupt input
     exponent = max(-2.0, min(3.0, exponent))
     dist = math.pow(10.0, exponent)
@@ -75,7 +80,10 @@ def verify_rotating_ble_payload(
     now_step = int((now_wall_ts if now_wall_ts is not None else time.time()) // step_sec)
     if abs(step - now_step) > skew_steps:
         return None
-    expected = compute_rotating_ble_token(uid, cred.ble_secret, step)[6:14]
+    try:
+        expected = compute_rotating_ble_token(uid, cred.ble_secret, step)[6:14]
+    except ValueError:
+        return None
     if hmac.compare_digest(tag, expected):
         return uid
     return None
@@ -175,13 +183,16 @@ class ProximityManager:
         """Issue a short-lived one-time BLE challenge nonce for an active authorized phone."""
         import secrets
 
+        ttl_val = float(ttl_sec)
+        if not math.isfinite(ttl_val):
+            raise ValueError("ttl_sec must be a finite number.")
         with self._lock:
             cred = self._creds_by_id.get(user_id)
             if cred is None:
                 raise ValueError("User is not active or not found.")
             self._prune_challenges()
             nonce_bytes = secrets.token_bytes(6)
-            expires_mono = time.monotonic() + max(5.0, min(60.0, float(ttl_sec)))
+            expires_mono = time.monotonic() + max(5.0, min(60.0, ttl_val))
             self._challenges[nonce_bytes] = _ChallengeEntry(
                 user_id=user_id,
                 nonce_bytes=nonce_bytes,
@@ -196,10 +207,13 @@ class ProximityManager:
             }
 
     def start_calibration(self, user_id: int, duration_sec: float = 6.0) -> dict:
+        dur_val = float(duration_sec)
+        if not math.isfinite(dur_val):
+            raise ValueError("duration_sec must be a finite number.")
         with self._lock:
             if user_id not in self._creds_by_id:
                 raise ValueError("User is not active or not found.")
-            dur = max(2.0, min(20.0, float(duration_sec)))
+            dur = max(2.0, min(20.0, dur_val))
             self._calibrations[user_id] = _CalibrationSession(
                 user_id=user_id,
                 started_mono=time.monotonic(),
@@ -357,12 +371,30 @@ class ProximityManager:
     ) -> dict:
         """Validate authorization first, then smooth RSSI and compute distance."""
         _ = service_uuids  # Accepted for scanner payloads & future UUID filtering
+        if isinstance(rssi, bool):
+            return {"accepted": False, "authorized": False, "reason": "INVALID_RSSI"}
         try:
             raw_rssi = float(rssi)
         except (TypeError, ValueError):
             return {"accepted": False, "authorized": False, "reason": "INVALID_RSSI"}
+        if not math.isfinite(raw_rssi):
+            return {"accepted": False, "authorized": False, "reason": "INVALID_RSSI"}
         if raw_rssi < -110.0 or raw_rssi > -10.0:
             return {"accepted": False, "authorized": False, "reason": "OUT_OF_RANGE_RSSI"}
+
+        try:
+            eff_n = float(path_loss_n)
+        except (TypeError, ValueError):
+            eff_n = DEFAULT_PATH_LOSS_N
+        if not math.isfinite(eff_n):
+            eff_n = DEFAULT_PATH_LOSS_N
+
+        try:
+            eff_ttl = float(ttl_sec)
+        except (TypeError, ValueError):
+            eff_ttl = 6.0
+        if not math.isfinite(eff_ttl):
+            eff_ttl = 6.0
 
         with self._lock:
             self.record_scanner_heartbeat(adapter=adapter)
@@ -384,8 +416,8 @@ class ProximityManager:
 
             now_mono = time.monotonic()
             prev = self._tracked.get(cred.user_id)
-            stale_gap = max(10.0, float(ttl_sec) * 2.0)
-            if prev is None or (now_mono - prev.last_seen_mono) > stale_gap:
+            stale_gap = max(10.0, eff_ttl * 2.0)
+            if prev is None or (now_mono - prev.last_seen_mono) > stale_gap or not math.isfinite(prev.smooth_rssi):
                 smooth = raw_rssi
                 count = 1
                 was_in_range = False
@@ -397,7 +429,7 @@ class ProximityManager:
             dist_m = calculate_ble_distance_m(
                 smooth,
                 tx_power_1m=cred.tx_power_1m,
-                path_loss_n=path_loss_n,
+                path_loss_n=eff_n,
             )
             self._tracked[cred.user_id] = _TrackedDevice(
                 user_id=cred.user_id,
@@ -435,12 +467,18 @@ class ProximityManager:
                 "calibration_state": calibration_state,
             }
 
+    def reset_user_tracking(self, user_id: int) -> None:
+        """Clear any stale pre-session RSSI EMA baseline when a new verification window begins."""
+        with self._lock:
+            self._tracked.pop(int(user_id), None)
+
     def check_user(
         self,
         user_id: int,
         max_distance_m: float,
         ttl_sec: float,
         hysteresis_m: float = 0.25,
+        min_seen_mono: float | None = None,
     ) -> ProximityVerdict:
         """Check whether an active user's authorized phone is freshly seen within max_distance_m."""
         with self._lock:
@@ -468,6 +506,18 @@ class ProximityManager:
                     reason="PHONE_NOT_DETECTED",
                 )
             age = time.monotonic() - rec.last_seen_mono
+            if min_seen_mono is not None and rec.last_seen_mono < float(min_seen_mono):
+                rec.was_in_range = False
+                return ProximityVerdict(
+                    authorized=True,
+                    in_range=False,
+                    user_id=user_id,
+                    distance_m=rec.distance_m,
+                    smooth_rssi=rec.smooth_rssi,
+                    age_sec=round(age, 1),
+                    auth_method=rec.auth_method,
+                    reason="WAITING_NEW_SIGNAL",
+                )
             if age > float(ttl_sec):
                 rec.was_in_range = False
                 return ProximityVerdict(

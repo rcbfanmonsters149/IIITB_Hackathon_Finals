@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Building Access Logs &mdash; UNO Q Access Gate</title>
+  <style>
+    :root {
+      --bg: #000000;
+      --card: rgba(12, 15, 20, 0.48);
+      --subtle: rgba(255, 255, 255, 0.055);
+      --border: rgba(255, 255, 255, 0.16);
+      --text: #f8fafc;
+      --muted: #e2e8f0;
+      --accent: #38ff91;
+      --green: #38ff91;
+      --green-soft: rgba(56, 255, 145, 0.16);
+      --red: #f87171;
+      --red-soft: rgba(248, 113, 113, 0.16);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      overflow-x: hidden;
+    }
+    #dotted-waves-bg {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 0;
+      pointer-events: none;
+      display: block;
+    }
+    header {
+      position: relative;
+      z-index: 1;
+      padding: 14px 24px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: rgba(8, 10, 14, 0.84);
+      backdrop-filter: blur(8px);
+    }
+    h1 { margin: 0; font-size: 1.2rem; font-weight: 700; }
+    nav.top-nav { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    a.nav-btn, button {
+      padding: 8px 13px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text);
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.86rem;
+      cursor: pointer;
+    }
+    a.nav-btn:hover, button.secondary:hover { background: rgba(255, 255, 255, 0.12); }
+    a.nav-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #09090b;
+    }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #09090b; }
+    button.secondary { background: rgba(255, 255, 255, 0.06); }
+
+    main {
+      position: relative;
+      z-index: 1;
+      max-width: 1440px;
+      margin: 24px auto;
+      padding: 0 28px 36px;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 18px;
+    }
+    .stat-box {
+      background: linear-gradient(145deg, rgba(16, 20, 27, 0.54), rgba(8, 10, 14, 0.40));
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 15px 18px;
+      backdrop-filter: blur(18px) saturate(140%);
+      -webkit-backdrop-filter: blur(18px) saturate(140%);
+      box-shadow:
+        0 14px 34px rgba(0, 0, 0, 0.48),
+        inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    }
+    .stat-label { font-size: 0.78rem; color: var(--muted); font-weight: 600; text-transform: uppercase; }
+    .stat-value { font-size: 1.45rem; font-weight: 700; margin-top: 4px; }
+
+    .card {
+      background: linear-gradient(145deg, rgba(16, 20, 27, 0.54), rgba(8, 10, 14, 0.40));
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px 20px;
+      backdrop-filter: blur(18px) saturate(140%);
+      -webkit-backdrop-filter: blur(18px) saturate(140%);
+      box-shadow:
+        0 18px 42px rgba(0, 0, 0, 0.50),
+        inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .filter-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      flex: 1;
+    }
+    input[type="text"], select {
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: rgba(12, 15, 22, 0.68);
+      color: var(--text);
+      font-size: 0.88rem;
+    }
+    input[type="text"]:focus, select:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+    input[type="text"] { min-width: 220px; flex: 1; max-width: 340px; }
+
+    .table-wrap { overflow-x: auto; margin-top: 12px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; background: var(--subtle); }
+    .pill {
+      display: inline-block;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 700;
+    }
+    .pill.granted { background: var(--green-soft); color: var(--green); }
+    .pill.denied { background: var(--red-soft); color: var(--red); }
+  </style>
+  <link rel="stylesheet" href="/assets/beui-pills.css" />
+</head>
+<body class="dark-surface">
+  <canvas id="dotted-waves-bg" aria-hidden="true"></canvas>
+  <header>
+    <h1>Building Access Logs</h1>
+    <nav class="top-nav">
+      <a href="/" class="nav-btn">Live Gate</a>
+      <a href="/logs" class="nav-btn active">Access Logs</a>
+      <a href="/personnel" class="nav-btn">Authorized Personnel</a>
+      <a href="/admin" class="nav-btn">Admin &amp; Enroll</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="stats">
+      <div class="stat-box">
+        <div class="stat-label">Matching Entries</div>
+        <div id="stat-total" class="stat-value">0</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Granted Access</div>
+        <div id="stat-granted" class="stat-value" style="color: var(--green);">0</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Denied / Timed Out</div>
+        <div id="stat-denied" class="stat-value" style="color: var(--red);">0</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Last Updated</div>
+        <div id="stat-updated" class="stat-value" style="font-size: 1rem;">--</div>
+      </div>
+    </div>
+
+    <section class="card">
+      <div class="toolbar">
+        <div class="filter-group">
+          <input type="text" id="filter-q" placeholder="Search user, reason, RSSI or detail..." oninput="scheduleLoadLogs()" />
+          <select id="filter-decision" onchange="loadLogs()">
+            <option value="ALL">All Decisions</option>
+            <option value="GRANTED">GRANTED only</option>
+            <option value="DENIED">DENIED only</option>
+          </select>
+          <select id="filter-source" onchange="loadLogs()">
+            <option value="all">All Sources</option>
+            <option value="face+ble">face+ble</option>
+            <option value="phone_tap+ble">phone_tap+ble</option>
+            <option value="usb_camera">usb_camera</option>
+            <option value="web_camera">web_camera</option>
+            <option value="admin_override">admin_override</option>
+          </select>
+          <select id="filter-limit" onchange="loadLogs()">
+            <option value="30">Last 30</option>
+            <option value="100" selected>Last 100</option>
+            <option value="250">Last 250</option>
+            <option value="500">Last 500</option>
+          </select>
+        </div>
+
+        <div style="display: flex; gap: 10px; align-items: center;">
+          <label style="display: flex; align-items: center; gap: 6px; font-size: 0.85rem; color: var(--muted); cursor: pointer;">
+            <input type="checkbox" id="auto-refresh" checked />
+            Auto-refresh (3s)
+          </label>
+          <button type="button" class="secondary" onclick="loadLogs()">Refresh Now</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Time (UTC)</th>
+              <th>Detected User</th>
+              <th>Decision</th>
+              <th>Score</th>
+              <th>Source</th>
+              <th>Proximity / RSSI / Detail</th>
+            </tr>
+          </thead>
+          <tbody id="logs-tbody">
+            <tr><td colspan="7" style="color: var(--muted);">Loading access logs...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="/assets/dotted-waves.js"></script>
+  <script>
+    if (window.DottedWavesBg) {
+      window.DottedWavesBg.init("dotted-waves-bg");
+    }
+    let debounceTimer = null;
+
+    function escapeHtml(str) {
+      return String(str ?? "").replace(/[&<>"']/g, s => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[s]));
+    }
+
+    function scheduleLoadLogs() {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(loadLogs, 220);
+    }
+
+    async function loadLogs() {
+      const limit = document.getElementById("filter-limit").value;
+      const decision = document.getElementById("filter-decision").value;
+      const source = document.getElementById("filter-source").value;
+      const q = document.getElementById("filter-q").value.trim();
+
+      const params = new URLSearchParams({ limit });
+      if (decision && decision !== "ALL") params.set("decision", decision);
+      if (source && source !== "all") params.set("source", source);
+      if (q) params.set("q", q);
+
+      try {
+        const res = await fetch(`/api/logs?${params.toString()}`, { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const logs = data.logs || [];
+
+        const grantedCount = logs.filter(r => r.decision === "GRANTED").length;
+        const deniedCount = logs.filter(r => r.decision !== "GRANTED").length;
+        document.getElementById("stat-total").textContent = String(logs.length);
+        document.getElementById("stat-granted").textContent = String(grantedCount);
+        document.getElementById("stat-denied").textContent = String(deniedCount);
+        document.getElementById("stat-updated").textContent = new Date().toLocaleTimeString();
+
+        const tbody = document.getElementById("logs-tbody");
+        if (logs.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="7" style="color: var(--muted);">No matching log records found.</td></tr>`;
+          return;
+        }
+        tbody.innerHTML = logs.map(row => {
+          const cls = row.decision === "GRANTED" ? "granted" : "denied";
+          return `
+            <tr>
+              <td>${escapeHtml(row.id)}</td>
+              <td>${escapeHtml(row.created_at)}</td>
+              <td><strong>${escapeHtml(row.detected_name)}</strong></td>
+              <td><span class="pill ${cls}">${escapeHtml(row.decision)}</span></td>
+              <td>${Number(row.confidence || 0).toFixed(3)}</td>
+              <td>${escapeHtml(row.source)}</td>
+              <td>${escapeHtml(row.detail || "")}</td>
+            </tr>
+          `;
+        }).join("");
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    setInterval(() => {
+      if (document.getElementById("auto-refresh").checked) {
+        loadLogs();
+      }
+    }, 3000);
+
+    loadLogs();
+  </script>
+  <script src="/assets/beui-pills.js"></script>
+</body>
+</html>

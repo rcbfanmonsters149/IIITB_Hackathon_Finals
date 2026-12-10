@@ -1,0 +1,1872 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Access Gate Key — Hovira Glass UI Preview</title>
+  <style>
+    :root {
+      /* Hovira Dark Theme Tokens (matching Theme.kt) */
+      --ground: #1D1B19;
+      --backdrop-warm: #4C3E30;
+      --backdrop-cool: #28344B;
+      --backdrop-floor: #3A3029;
+      --scrim: rgba(12, 11, 10, 0.38);
+      --glass-window: rgba(30, 30, 33, 0.66);
+      --card: rgba(255, 255, 255, 0.078);
+      --card-2: rgba(255, 255, 255, 0.13);
+      --chrome: rgba(24, 24, 27, 0.92);
+      --well: rgba(0, 0, 0, 0.24);
+      --line: rgba(255, 255, 255, 0.14);
+      --edge: rgba(255, 255, 255, 0.18);
+      --solid: #2A2A2E;
+      --ink: #F5F5F7;
+      --ink-2: #E1E1E6;
+      --muted: #B2B2BA;
+      --accent: #3563EA;
+      --accent-hi: #4973EC;
+      --on-accent: #FFFFFF;
+      --accent-text: #8FADFF;
+      --tile-green: #63CC87;
+      --tile-green-ink: #0B2415;
+      --tile-coral: #F39A7C;
+      --tile-coral-ink: #3B150A;
+      --tile-amber: #F3C35C;
+      --tile-amber-ink: #33230A;
+      --good: #6FDC98;
+      --warn: #F3C55A;
+      --bad: #FF8F86;
+      --live: #FF5A4F;
+      --sun: #F4B63F;
+      --toast-bg: #F4F4F6;
+      --toast-fg: #17171A;
+      --toast-check: #17733D;
+
+      /* Workbench shell */
+      --wb-bg: #0E0D0C;
+      --wb-panel: rgba(24, 24, 27, 0.85);
+      --wb-border: rgba(255, 255, 255, 0.12);
+    }
+
+    body[data-theme="light"] {
+      --ground: #D9D4CC;
+      --backdrop-warm: #E7D9C6;
+      --backdrop-cool: #D0DBE9;
+      --backdrop-floor: #DCD3C5;
+      --scrim: rgba(255, 255, 255, 0.22);
+      --glass-window: rgba(247, 247, 249, 0.66);
+      --card: rgba(255, 255, 255, 0.62);
+      --card-2: rgba(255, 255, 255, 0.82);
+      --chrome: rgba(250, 250, 252, 0.93);
+      --well: rgba(20, 20, 30, 0.07);
+      --line: rgba(23, 23, 26, 0.12);
+      --edge: rgba(255, 255, 255, 0.72);
+      --solid: #F8F8FA;
+      --ink: #17171A;
+      --ink-2: #2C2C33;
+      --muted: #595962;
+      --accent-text: #2C55D0;
+      --good: #17733D;
+      --warn: #855700;
+      --bad: #B3261E;
+      --toast-bg: #1C1C20;
+      --toast-fg: #F5F5F7;
+      --toast-check: #6FDC98;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at 18% 12%, rgba(76, 62, 48, 0.52), transparent 45%),
+        radial-gradient(circle at 82% 24%, rgba(40, 52, 75, 0.45), transparent 50%),
+        var(--wb-bg);
+      color: #F5F5F7;
+      font-family: "Urbanist", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-variant-numeric: tabular-nums;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Workbench Header */
+    .wb-header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(18, 17, 16, 0.88);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--wb-border);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .wb-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .wb-app-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      background: #1D1B19;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .wb-title { font-size: 15px; font-weight: 700; color: #F5F5F7; }
+    .wb-subtitle { font-size: 12px; color: #B2B2BA; }
+
+    .wb-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .wb-segmented {
+      display: inline-flex;
+      background: rgba(0, 0, 0, 0.35);
+      border: 1px solid var(--wb-border);
+      border-radius: 999px;
+      padding: 4px;
+      gap: 3px;
+    }
+
+    .wb-btn {
+      border: 1px solid transparent;
+      background: transparent;
+      color: #B2B2BA;
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 7px 14px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      font-family: inherit;
+    }
+
+    .wb-btn:hover { color: #F5F5F7; background: rgba(255, 255, 255, 0.06); }
+    .wb-btn.active { background: #3563EA; color: #fff; }
+
+    /* Main Workspace */
+    .wb-main {
+      flex: 1;
+      padding: 24px 20px 40px;
+      max-width: 1640px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    .interactive-layout {
+      display: grid;
+      grid-template-columns: minmax(280px, 340px) auto;
+      gap: 28px;
+      justify-content: center;
+      align-items: start;
+    }
+
+    @media (max-width: 860px) {
+      .interactive-layout {
+        grid-template-columns: 1fr;
+        justify-items: center;
+      }
+      .inspector-panel {
+        width: 100%;
+        max-width: 420px;
+      }
+    }
+
+    .inspector-panel {
+      background: rgba(24, 24, 27, 0.86);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 22px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .inspector-section h3 {
+      margin: 0 0 8px;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #B2B2BA;
+    }
+
+    .state-pills { display: flex; flex-direction: column; gap: 6px; }
+
+    .state-pill {
+      text-align: left;
+      padding: 9px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.06);
+      color: #F5F5F7;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      transition: all 0.15s;
+      font-family: inherit;
+    }
+
+    .state-pill:hover { border-color: #3563EA; background: rgba(53, 99, 234, 0.16); }
+    .state-pill.active { border-color: transparent; background: #3563EA; color: #fff; }
+    .state-pill.active small { color: rgba(255, 255, 255, 0.8); }
+    .state-pill small { color: #B2B2BA; font-size: 11px; font-weight: 500; }
+
+    .source-ref {
+      font-size: 12px;
+      color: #B2B2BA;
+      line-height: 1.5;
+      background: rgba(0, 0, 0, 0.24);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 14px;
+      padding: 10px 12px;
+    }
+
+    .source-ref code {
+      color: #8FADFF;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11.5px;
+    }
+
+    .token-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+
+    .token-chip {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 11px;
+      color: #E1E1E6;
+      background: rgba(0, 0, 0, 0.24);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 999px;
+      padding: 5px 10px;
+    }
+
+    .swatch {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      flex-shrink: 0;
+    }
+
+    /* Gallery View */
+    .gallery-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+      gap: 28px;
+      justify-items: center;
+    }
+
+    .gallery-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .gallery-label {
+      font-size: 13px;
+      font-weight: 700;
+      color: #F5F5F7;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .gallery-label span {
+      font-size: 11px;
+      font-weight: 600;
+      color: #8FADFF;
+      background: rgba(53, 99, 234, 0.18);
+      padding: 2px 9px;
+      border-radius: 999px;
+    }
+
+    /* Phone Frame */
+    .phone-frame {
+      width: 392px;
+      height: 830px;
+      border-radius: 42px;
+      padding: 10px;
+      background: linear-gradient(145deg, #322F2C, #141312);
+      box-shadow:
+        0 2px 8px rgba(0, 0, 0, 0.35),
+        0 40px 90px -30px rgba(0, 0, 0, 0.85),
+        inset 0 0 0 1.5px rgba(255, 255, 255, 0.15);
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    /* HoviraBackdrop inside Phone Screen */
+    .phone-screen {
+      width: 100%;
+      height: 100%;
+      border-radius: 33px;
+      background:
+        linear-gradient(var(--scrim), var(--scrim)),
+        radial-gradient(circle at 16% 14%, var(--backdrop-warm), transparent 65%),
+        radial-gradient(circle at 88% 28%, var(--backdrop-cool), transparent 60%),
+        radial-gradient(circle at 45% 92%, var(--backdrop-floor), transparent 58%),
+        var(--ground);
+      color: var(--ink);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      border: 1px solid var(--edge);
+    }
+
+    /* System Status Bar */
+    .sys-status-bar {
+      height: 32px;
+      padding: 0 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink);
+      flex-shrink: 0;
+      position: relative;
+    }
+
+    .camera-hole {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #09090B;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+    }
+
+    .sys-icons { display: flex; align-items: center; gap: 6px; font-size: 11px; }
+
+    /* HoviraTopBar (`.ptop` / `.whdr`) */
+    .hovira-topbar {
+      margin: 4px 12px 6px;
+      padding: 8px 10px;
+      border-radius: 24px;
+      background: var(--chrome);
+      border: 1px solid var(--edge);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .topbar-avatar {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: rgba(53, 99, 234, 0.2);
+      border: 1px solid var(--line);
+      display: grid;
+      place-items: center;
+      position: relative;
+      flex-shrink: 0;
+      color: var(--tile-green);
+    }
+
+    .topbar-dot {
+      position: absolute;
+      right: -2px;
+      bottom: -2px;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 2px solid var(--chrome);
+    }
+
+    .topbar-dot.live { background: var(--live); }
+
+    .topbar-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .topbar-sub {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11.5px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .sub-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--good);
+      flex-shrink: 0;
+    }
+    .sub-dot.live { background: var(--live); }
+
+    .topbar-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+    .circle-icon-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      border: 1px solid var(--line);
+      background: var(--card-2);
+      color: var(--ink-2);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+    }
+    .circle-icon-btn:hover { filter: brightness(1.08); }
+
+    /* Scroll Content Area */
+    .screen-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 6px 14px 104px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      scrollbar-width: thin;
+      scrollbar-color: var(--line) transparent;
+      mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
+    }
+
+    .screen-body.no-tabbar {
+      padding-bottom: 24px;
+    }
+
+    /* HoviraFloatingTabBar (`.tabbar`) */
+    .hovira-tabbar-wrap {
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      bottom: 18px;
+      z-index: 15;
+    }
+
+    .hovira-tabbar {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      padding: 6px;
+      border-radius: 24px;
+      background: var(--chrome);
+      border: 1px solid var(--edge);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+      backdrop-filter: blur(14px);
+    }
+
+    .tabbar-item {
+      height: 54px;
+      border: none;
+      border-radius: 18px;
+      background: transparent;
+      color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      cursor: pointer;
+      font-family: inherit;
+      position: relative;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .tabbar-item.active {
+      background: var(--accent);
+      color: var(--on-accent);
+    }
+
+    .tabbar-item span { font-size: 11px; font-weight: 700; }
+
+    .tab-live-dot {
+      position: absolute;
+      top: -2px;
+      right: -4px;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--live);
+    }
+
+    .sys-gesture-bar {
+      height: 16px;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      position: relative;
+      z-index: 16;
+    }
+
+    .sys-gesture-pill {
+      width: 110px;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--muted);
+      opacity: 0.45;
+    }
+
+    /* Hovira Glass Card (`.card`) & Solid Hero Tiles (`.tile`) */
+    .h-card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      padding: 18px 20px;
+    }
+
+    .h-card.r18 { border-radius: 18px; padding: 14px 16px; }
+
+    .h-hero-tile {
+      border-radius: 22px;
+      padding: 16px 18px;
+    }
+
+    .h-tile-foot {
+      min-height: 44px;
+      border-radius: 999px;
+      padding: 5px 6px 5px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    /* Hovira `.switch` (`52x30`) */
+    .h-switch {
+      width: 52px;
+      height: 30px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: rgba(0, 0, 0, 0.42);
+      position: relative;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background 0.18s;
+      padding: 0;
+    }
+    body[data-theme="light"] .h-switch:not(.on-tile) {
+      background: rgba(20, 20, 30, 0.18);
+    }
+    .h-switch.checked {
+      background: var(--accent);
+      border-color: transparent;
+    }
+    .h-switch.on-tile.checked {
+      background: #141416;
+      border-color: transparent;
+    }
+    .h-switch .bar-i {
+      position: absolute;
+      left: 13px;
+      top: 9px;
+      width: 2px;
+      height: 10px;
+      border-radius: 2px;
+      background: rgba(255, 255, 255, 0.92);
+      opacity: 0;
+    }
+    .h-switch.checked .bar-i { opacity: 1; }
+    .h-switch .thumb {
+      position: absolute;
+      top: 2px;
+      left: 3px;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: #fff;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+      transition: left 0.18s cubic-bezier(0.2, 0.9, 0.3, 1.1);
+    }
+    .h-switch.checked .thumb { left: 24px; }
+
+    /* Hovira Pill Button (`.btn`) */
+    .h-btn {
+      width: 100%;
+      height: 44px;
+      border-radius: 999px;
+      border: none;
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      cursor: pointer;
+      padding: 0 18px;
+      transition: filter 0.15s;
+    }
+    .h-btn:hover { filter: brightness(1.07); }
+    .h-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .h-btn.lg { height: 52px; font-size: 15px; }
+    .h-btn.primary {
+      background: var(--accent);
+      color: var(--on-accent);
+      box-shadow: 0 10px 22px -12px rgba(53, 99, 234, 0.9);
+    }
+    .h-btn.secondary {
+      background: var(--card-2);
+      color: var(--ink);
+      border: 1px solid var(--line);
+    }
+    .h-btn.danger {
+      background: rgba(255, 143, 134, 0.16);
+      color: var(--bad);
+      border: 1px solid rgba(255, 143, 134, 0.42);
+    }
+
+    /* Segmented Control (`.seg`) */
+    .h-seg {
+      display: flex;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 999px;
+      background: var(--well);
+      border: 1px solid var(--line);
+    }
+    .h-seg-opt {
+      flex: 1;
+      height: 36px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .h-seg-opt.selected {
+      background: var(--card-2);
+      color: var(--ink);
+      border-color: var(--line);
+      font-weight: 600;
+    }
+
+    /* Recessed Input (`.well`) */
+    .h-field-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .h-field {
+      width: 100%;
+      border-radius: 16px;
+      border: 1px solid var(--line);
+      background: var(--well);
+      padding: 12px 14px;
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 13.5px;
+      outline: none;
+      resize: none;
+    }
+    .h-field:focus { border-color: var(--accent); }
+    .h-field.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+
+    /* Mini Bento Tiles (`.mini`) */
+    .mini-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .h-mini {
+      border-radius: 22px;
+      padding: 14px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .h-mini.active {
+      background: var(--accent);
+      border-color: transparent;
+      color: #fff;
+    }
+    .h-mini-ico {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: var(--card-2);
+      display: grid;
+      place-items: center;
+    }
+    .h-mini.active .h-mini-ico { background: rgba(255, 255, 255, 0.24); }
+
+    /* Extra Row (`.extra`) */
+    .h-extra {
+      border-radius: 18px;
+      padding: 12px 14px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .h-extra-ico {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: var(--card-2);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    /* Status Pill Badge */
+    .h-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border-radius: 999px;
+      padding: 5px 10px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      white-space: nowrap;
+    }
+
+    /* Fact Rows (`.facts`) */
+    .fact-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .fact-row:last-child { border-bottom: none; padding-bottom: 0; }
+    .fact-row .k { font-size: 12.5px; color: var(--muted); }
+    .fact-row .v { font-size: 12.5px; font-weight: 600; color: var(--ink); text-align: right; }
+    .fact-row .v.mono {
+      font-size: 11.5px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      max-width: 195px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* QR Viewfinder (`.ga-cam` style) */
+    .qr-cam {
+      height: 292px;
+      border-radius: 22px;
+      background:
+        radial-gradient(circle at 50% 45%, rgba(99, 204, 135, 0.1), transparent 65%),
+        #262A27;
+      border: 1px solid var(--line);
+      position: relative;
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      cursor: pointer;
+    }
+    .qr-pill-top {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      background: rgba(10, 10, 12, 0.55);
+      border-radius: 999px;
+      padding: 5px 10px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #fff;
+    }
+    .qr-reticle {
+      width: 186px;
+      height: 186px;
+      border: 2.5px solid var(--tile-green);
+      border-radius: 22px;
+      display: grid;
+      place-items: center;
+      position: relative;
+    }
+    .qr-scanline {
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, var(--tile-green), transparent);
+      animation: scanMove 2.2s ease-in-out infinite;
+    }
+    @keyframes scanMove {
+      0%, 100% { top: 20px; opacity: 0.4; }
+      50% { top: 162px; opacity: 1; }
+    }
+    .qr-pill-bot {
+      position: absolute;
+      bottom: 12px;
+      background: rgba(10, 10, 12, 0.65);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 11.5px;
+      color: #fff;
+    }
+
+    /* Ring */
+    .ring-wrap {
+      width: 176px;
+      height: 176px;
+      position: relative;
+      display: grid;
+      place-items: center;
+      margin: 0 auto;
+    }
+    .ring-wrap > svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+    .ring-center { text-align: center; display: flex; flex-direction: column; align-items: center; z-index: 1; }
+
+    /* Modal Sheet (`.drawer`) & Toast (`.toast`) */
+    .phone-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(8, 8, 10, 0.62);
+      backdrop-filter: blur(6px);
+      z-index: 25;
+      display: flex;
+      align-items: flex-end;
+      padding: 14px 12px 24px;
+    }
+
+    .h-drawer-sheet {
+      width: 100%;
+      background: var(--solid);
+      border: 1px solid var(--line);
+      border-radius: 26px;
+      padding: 22px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .h-toast {
+      position: absolute;
+      left: 50%;
+      bottom: 92px;
+      transform: translateX(-50%);
+      z-index: 20;
+      background: var(--toast-bg);
+      color: var(--toast-fg);
+      border-radius: 999px;
+      padding: 7px 8px 7px 14px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
+      white-space: nowrap;
+    }
+
+    .spinner {
+      width: 18px;
+      height: 18px;
+      border: 2px solid rgba(255, 255, 255, 0.3);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.75s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body data-theme="dark">
+  <header class="wb-header">
+    <div class="wb-brand">
+      <div class="wb-app-icon">
+        <svg viewBox="0 0 108 108" width="28" height="28">
+          <path fill="#63CC87" d="M54,22 L78,32 L78,54 C78,69 67.5,81.5 54,86 C40.5,81.5 30,69 30,54 L30,32 Z"/>
+          <path fill="#0B2415" d="M54,43 A6,6 0 1,1 54,55 A6,6 0 1,1 54,43 M50,53 L58,53 L60,67 L48,67 Z"/>
+        </svg>
+      </div>
+      <div>
+        <div class="wb-title">Access Gate Key &mdash; Hovira Glass UI</div>
+        <div class="wb-subtitle">Synced with redesigned <code>android_app/</code> Jetpack Compose screens</div>
+      </div>
+    </div>
+
+    <div class="wb-controls">
+      <div class="wb-segmented" id="theme-bar">
+        <button class="wb-btn active" data-theme-btn="dark" onclick="setTheme(true)">Dark Glass</button>
+        <button class="wb-btn" data-theme-btn="light" onclick="setTheme(false)">Light Glass</button>
+      </div>
+
+      <div class="wb-segmented" id="view-mode-bar">
+        <button class="wb-btn active" data-mode="interactive" onclick="setViewMode('interactive')">Interactive Phone</button>
+        <button class="wb-btn" data-mode="gallery" onclick="setViewMode('gallery')">All 4 Pages Side-by-Side</button>
+      </div>
+
+      <div class="wb-segmented" id="page-nav-bar">
+        <button class="wb-btn" data-page="onboarding" onclick="goToPage('onboarding')">1. Onboarding</button>
+        <button class="wb-btn active" data-page="gate_key" onclick="goToPage('gate_key')">2. Gate Key</button>
+        <button class="wb-btn" data-page="profile" onclick="goToPage('profile')">3. Profile</button>
+        <button class="wb-btn" data-page="logs" onclick="goToPage('logs')">4. Logs</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wb-main" id="wb-main"></main>
+
+  <script>
+    const ICONS = {
+      shield: `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z"/></svg>`,
+      sun: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>`,
+      moon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`,
+      refresh: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>`,
+      key: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m21 2-9.6 9.6M15.5 7.5l3 3"/></svg>`,
+      person: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-3.3 3.6-6 8-6s8 2.7 8 6"/></svg>`,
+      history: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>`,
+      lock: `<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="11" width="16" height="10" rx="3"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`,
+      lockSm: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="11" width="16" height="10" rx="3"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`,
+      lockOpen: `<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="11" width="16" height="10" rx="3"/><path d="M8 11V7a4 4 0 0 1 7.4-2"/></svg>`,
+      fingerprint: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/></svg>`,
+      bt: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg>`,
+      wifi: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1"/></svg>`,
+      loc: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7"/></svg>`,
+      check: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>`,
+      close: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>`,
+      trash: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>`,
+      chevron: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 18 6-6-6-6"/></svg>`,
+      cam: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="2" y="6" width="14" height="12" rx="3"/><path d="m16 10 6-3v10l-6-3z"/></svg>`,
+      warn: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 9v4M12 17h.01"/><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>`,
+      qr: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 14h3v3h-3zM18 18h3v3h-3zM14 21h2M21 14v2"/></svg>`,
+    };
+
+    const SAMPLE_DATA = {
+      pairing: {
+        userId: 1,
+        name: "Aarav Mehta",
+        role: "Admin",
+        uuid: "7b3c9e10-4a2b-4c8d-9f11-88a122e30001",
+        token: "AGK-9F2A-771C",
+        txPower1m: -59,
+        baseUrl: "https://192.168.1.42:7000",
+        sampleCount: 4,
+        createdAt: "10 Dec 2026, 02:15:30 PM",
+      },
+      logs: [
+        { id: 108, decision: "GRANTED", source: "UNO Q Camera", confidence: 0.91, detail: "BLE verified (0.72m • HMAC+Nonce)", createdAt: "10 Dec, 08:21 PM" },
+        { id: 107, decision: "GRANTED", source: "UNO Q Camera", confidence: 0.88, detail: "BLE verified (0.94m • Rotating HMAC)", createdAt: "10 Dec, 01:44 PM" },
+        { id: 106, decision: "DENIED_PROXIMITY", source: "UNO Q Camera", confidence: 0.85, detail: "Phone distance 2.65m > 1.50m limit", createdAt: "09 Dec, 06:12 PM" },
+        { id: 105, decision: "GRANTED", source: "Web Camera", confidence: 0.93, detail: "BLE verified (0.58m • HMAC+Nonce)", createdAt: "09 Dec, 09:05 AM" },
+        { id: 104, decision: "GRANTED", source: "Admin Override", confidence: 1.00, detail: "Manual remote unlock via WebUI", createdAt: "08 Dec, 07:40 PM" },
+      ],
+    };
+
+    const state = {
+      isDark: true,
+      viewMode: "interactive",
+      activePage: "gate_key",
+      toast: null,
+
+      // Onboarding
+      onboardingScanMode: true,
+      onboardingHasPerm: true,
+      onboardingPastedJson: "",
+      onboardingUrlOverride: "",
+      onboardingBusy: false,
+      onboardingError: null,
+
+      // Gate Key
+      gateKeyPreset: "standby",
+      isBroadcasting: false,
+      remainingMs: 15000,
+      doorUnlocked: false,
+      doorRemainingMs: 4200,
+      offlineModeNote: null,
+      biometricError: null,
+      showBiometricPrompt: false,
+      bleAuthLabel: "Offline HMAC + Wi-Fi Nonce",
+
+      // Profile
+      profilePreset: "synced",
+      profileError: null,
+      profileHasPhoto: true,
+      baseUrlDraft: SAMPLE_DATA.pairing.baseUrl,
+      baseUrlMessage: null,
+      showUnpairDialog: false,
+
+      // Logs
+      logsPreset: "populated",
+      logFilter: "ALL",
+      logsError: null,
+    };
+
+    let countdownTimer = null;
+
+    function stopTimer() {
+      if (countdownTimer) {
+        clearInterval(countdownTimer);
+        countdownTimer = null;
+      }
+    }
+
+    function setTheme(dark) {
+      state.isDark = dark;
+      document.body.setAttribute("data-theme", dark ? "dark" : "light");
+      render();
+    }
+
+    function setViewMode(mode) {
+      state.viewMode = mode;
+      render();
+    }
+
+    function goToPage(page) {
+      state.activePage = page;
+      render();
+    }
+
+    function startInteractiveCountdown() {
+      stopTimer();
+      state.isBroadcasting = true;
+      state.gateKeyPreset = "active";
+      state.remainingMs = 15000;
+      state.biometricError = null;
+      state.toast = "15s BLE Gate Key active";
+      render();
+      countdownTimer = setInterval(() => {
+        state.remainingMs = Math.max(0, state.remainingMs - 100);
+        if (state.remainingMs <= 0) {
+          stopTimer();
+          state.isBroadcasting = false;
+          state.gateKeyPreset = "standby";
+        }
+        render();
+      }, 100);
+    }
+
+    function setOnboardingPreset(preset) {
+      state.onboardingBusy = false;
+      state.onboardingError = null;
+      if (preset === "scan") {
+        state.onboardingScanMode = true;
+        state.onboardingHasPerm = true;
+      } else if (preset === "perm") {
+        state.onboardingScanMode = true;
+        state.onboardingHasPerm = false;
+      } else if (preset === "paste") {
+        state.onboardingScanMode = false;
+        state.onboardingPastedJson = JSON.stringify({
+          v: 1, user_id: 1, name: "Aarav Mehta", role: "Admin",
+          uuid: SAMPLE_DATA.pairing.uuid, secret: "9a71c3...f408",
+          base_url: "https://192.168.1.42:7000"
+        }, null, 2);
+      } else if (preset === "busy") {
+        state.onboardingScanMode = false;
+        state.onboardingBusy = true;
+        state.onboardingPastedJson = `{"v":1,"user_id":1,"name":"Aarav Mehta","secret":"..."}`;
+      } else if (preset === "error") {
+        state.onboardingScanMode = false;
+        state.onboardingPastedJson = `{"v":1,"user_id":1,"name":"Aarav Mehta"}`;
+        state.onboardingError = "Gate rejected pairing (401): Invalid HMAC secret format.";
+      }
+      render();
+    }
+
+    function setGateKeyPreset(preset) {
+      stopTimer();
+      state.gateKeyPreset = preset;
+      state.showBiometricPrompt = false;
+      state.offlineModeNote = null;
+      state.biometricError = null;
+      state.doorUnlocked = false;
+      state.toast = null;
+
+      if (preset === "standby") {
+        state.isBroadcasting = false;
+        state.remainingMs = 0;
+      } else if (preset === "active") {
+        state.bleAuthLabel = "Offline HMAC + Wi-Fi Nonce";
+        startInteractiveCountdown();
+        return;
+      } else if (preset === "unlocked") {
+        state.isBroadcasting = true;
+        state.remainingMs = 9400;
+        state.doorUnlocked = true;
+        state.doorRemainingMs = 4200;
+        state.bleAuthLabel = "Offline HMAC + Wi-Fi Nonce";
+      } else if (preset === "offline") {
+        state.isBroadcasting = true;
+        state.remainingMs = 11800;
+        state.bleAuthLabel = "Offline Rotating HMAC";
+        state.offlineModeNote = "Offline BLE Mode — Rotating HMAC active";
+      } else if (preset === "error") {
+        state.isBroadcasting = false;
+        state.remainingMs = 0;
+        state.biometricError = "Biometric verification cancelled or Bluetooth Advertise permission denied.";
+      }
+      render();
+    }
+
+    function setProfilePreset(preset) {
+      state.profilePreset = preset;
+      state.profileError = null;
+      state.baseUrlMessage = null;
+      state.showUnpairDialog = false;
+      if (preset === "synced") {
+        state.profileHasPhoto = true;
+      } else if (preset === "offline") {
+        state.profileHasPhoto = false;
+        state.profileError = "Offline — could not reach UNO Q (Connection timed out)";
+      } else if (preset === "unpair_dialog") {
+        state.profileHasPhoto = true;
+        state.showUnpairDialog = true;
+      }
+      render();
+    }
+
+    function setLogsPreset(preset) {
+      state.logsPreset = preset;
+      state.logsError = null;
+      if (preset === "populated") state.logFilter = "ALL";
+      else if (preset === "empty") state.logFilter = "DENIED";
+      else if (preset === "error") state.logsError = "Offline (Unable to reach https://192.168.1.42:7000)";
+      render();
+    }
+
+    function hBadge(label, color, showDot = false, filled = false) {
+      const bg = filled ? color : `${color}28`;
+      const fg = filled ? "#FFFFFF" : color;
+      const border = filled ? "none" : `1px solid ${color}55`;
+      return `
+        <span class="h-badge" style="background:${bg}; color:${fg}; border:${border};">
+          ${showDot ? `<span style="width:6px; height:6px; border-radius:50%; background:${fg};"></span>` : ''}
+          ${label}
+        </span>
+      `;
+    }
+
+    function hSwitch(checked, onClickJs, onTile = false) {
+      return `
+        <button class="h-switch ${checked ? 'checked' : ''} ${onTile ? 'on-tile' : ''}" onclick="${onClickJs}" aria-checked="${checked}">
+          <span class="bar-i"></span>
+          <span class="thumb"></span>
+        </button>
+      `;
+    }
+
+    function renderTopBar(page, snap) {
+      const p = SAMPLE_DATA.pairing;
+      const isOnboarding = page === "onboarding";
+      const isLive = !isOnboarding && (snap.isBroadcasting || snap.doorUnlocked);
+      const title = isOnboarding ? "Register Phone Key" : p.name;
+      const sub = isOnboarding
+        ? "One-time QR hardware pairing"
+        : snap.doorUnlocked
+          ? `Door unlocked · Key #${p.userId}`
+          : snap.isBroadcasting
+            ? `BLE key active · Key #${p.userId}`
+            : `UNO Q online · Key #${p.userId}`;
+
+      return `
+        <div class="hovira-topbar">
+          <div class="topbar-left">
+            <div class="topbar-avatar">
+              ${ICONS.shield}
+              <span class="topbar-dot ${isLive ? 'live' : ''}"></span>
+            </div>
+            <div style="min-width:0;">
+              <div class="topbar-title">${title}</div>
+              <div class="topbar-sub">
+                <span class="sub-dot ${isLive ? 'live' : ''}"></span>
+                <span>${sub}</span>
+              </div>
+            </div>
+          </div>
+          <div class="topbar-actions">
+            ${!isOnboarding ? `
+              <button class="circle-icon-btn" title="Sync" onclick="state.toast='Synced with UNO Q'; render();">
+                ${ICONS.refresh}
+              </button>
+            ` : ''}
+            <button class="circle-icon-btn" title="Toggle Dark/Light Glass" onclick="setTheme(!state.isDark)" style="color:${state.isDark ? 'var(--sun)' : 'var(--accent)'};">
+              ${state.isDark ? ICONS.sun : ICONS.moon}
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderOnboardingScreen(snap) {
+      return `
+        <div class="screen-body no-tabbar">
+          <div class="h-seg">
+            <button class="h-seg-opt ${snap.onboardingScanMode ? 'selected' : ''}" onclick="setOnboardingPreset('scan')">Scan Pairing QR</button>
+            <button class="h-seg-opt ${!snap.onboardingScanMode ? 'selected' : ''}" onclick="setOnboardingPreset('paste')">Paste Pairing JSON</button>
+          </div>
+
+          ${snap.onboardingScanMode ? (
+            snap.onboardingHasPerm ? `
+              <div class="qr-cam" onclick="goToPage('gate_key')" title="Click to simulate paired QR -> Gate Key">
+                <div class="qr-pill-top">
+                  <span style="width:7px; height:7px; border-radius:50%; background:${snap.onboardingBusy ? 'var(--warn)' : 'var(--tile-green)'};"></span>
+                  <span>${snap.onboardingBusy ? 'VERIFYING QR' : 'QR SCANNER'}</span>
+                </div>
+                <div class="qr-reticle">
+                  <div class="qr-scanline"></div>
+                  <div style="font-size:11px; color:rgba(99,204,135,0.8); font-weight:700; letter-spacing:0.05em;">ISO-18004 QR</div>
+                </div>
+                <div class="qr-pill-bot">Point camera at the Pairing QR in UNO Q Personnel</div>
+              </div>
+            ` : `
+              <div class="h-card">
+                <div style="display:flex; align-items:center; gap:10px; margin-bottom:12px;">
+                  <div class="h-extra-ico" style="color:var(--accent-text);">${ICONS.qr}</div>
+                  <div style="font-size:14px; font-weight:600; color:var(--ink);">Camera permission needed to scan your UNO Q Pairing QR.</div>
+                </div>
+                <button class="h-btn primary" onclick="setOnboardingPreset('scan')">Grant Camera Permission</button>
+              </div>
+            `
+          ) : `
+            <div class="h-card">
+              <div class="h-field-label">Pairing JSON from UNO Q Personnel -> BLE -> Show Pairing QR</div>
+              <textarea class="h-field mono" rows="4" placeholder='{"v":1,"user_id":1,"name":"...","secret":"..."}'>${snap.onboardingPastedJson || ''}</textarea>
+            </div>
+          `}
+
+          <div class="h-card">
+            <div class="h-field-label">Optional Gate URL Override (leave blank to use QR value)</div>
+            <input class="h-field" type="text" placeholder="https://192.168.1.42:7000" value="${snap.onboardingUrlOverride || ''}" />
+          </div>
+
+          ${snap.onboardingError ? `
+            <div class="h-card r18" style="background:rgba(255,143,134,0.16); border-color:rgba(255,143,134,0.45); display:flex; align-items:center; gap:10px;">
+              <span style="color:var(--bad);">${ICONS.warn}</span>
+              <span style="font-size:13px; color:var(--ink); font-weight:500;">${snap.onboardingError}</span>
+            </div>
+          ` : ''}
+
+          ${(!snap.onboardingScanMode || snap.onboardingPastedJson) ? `
+            <button class="h-btn lg primary" ${snap.onboardingBusy || !snap.onboardingPastedJson ? 'disabled' : ''} onclick="goToPage('gate_key')">
+              ${snap.onboardingBusy ? `<span class="spinner"></span><span>Verifying Pairing...</span>` : `${ICONS.key}<span>Activate Companion Phone Key</span>`}
+            </button>
+          ` : ''}
+
+          <div class="h-card">
+            <div style="font-size:16px; font-weight:600; color:var(--ink); margin-bottom:10px;">How First-Time Setup Works</div>
+            <div style="display:flex; flex-direction:column; gap:10px;">
+              ${[
+                "Open UNO Q Dashboard -> Personnel -> click BLE on your user -> Show Pairing QR.",
+                "Scan once with this app. Your secret key is saved inside Android Keystore hardware encryption.",
+                "Every time you enter, toggle or tap Verify & Unlock Key for a 15-second rotating BLE countdown.",
+              ].map((txt, idx) => `
+                <div style="display:flex; gap:10px; align-items:flex-start;">
+                  <span style="width:22px; height:22px; border-radius:50%; background:rgba(53,99,234,0.2); color:var(--accent-text); font-size:11.5px; font-weight:700; display:grid; place-items:center; flex-shrink:0;">${idx + 1}</span>
+                  <span style="font-size:12.5px; color:var(--muted); line-height:18px;">${txt}</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderGateKeyScreen(snap) {
+      const p = SAMPLE_DATA.pairing;
+      const unlocked = snap.doorUnlocked;
+      const active = snap.isBroadcasting;
+      const isOffline = snap.gateKeyPreset === "offline";
+      const hasError = !!snap.biometricError;
+
+      const progress = active ? Math.max(0, Math.min(1, snap.remainingMs / 15000)) : unlocked ? 0.84 : 0;
+      const r = 76;
+      const c = 2 * Math.PI * r;
+      const dashOffset = c * (1 - progress);
+
+      const proxOnline = !isOffline && (active || unlocked);
+      const distText = proxOnline ? (unlocked ? "0.68 m" : "0.94 m") : "--";
+      const rssiText = proxOnline ? (unlocked ? "-56 dBm" : "-58 dBm") : "--";
+      const statusBadge = unlocked
+        ? hBadge("OPEN", "var(--good)", true)
+        : proxOnline
+          ? hBadge("IN RANGE", "var(--good)", true)
+          : active
+            ? hBadge("ACTIVE", "var(--accent-text)", true)
+            : hBadge("STANDBY", "var(--muted)", false);
+
+      let heroHtml = "";
+      if (unlocked) {
+        heroHtml = `
+          <div class="h-hero-tile" style="background:var(--tile-green); color:var(--tile-green-ink);">
+            <div style="display:flex; align-items:center; justify-content:space-between;">
+              <div>
+                <div style="font-size:18px; font-weight:700;">Gate Unlocked!</div>
+                <div style="font-size:12.5px; opacity:0.72; font-weight:500;">${p.role} · Key #${p.userId}</div>
+              </div>
+              ${hSwitch(true, "setGateKeyPreset('standby')", true)}
+            </div>
+            <div style="height:14px;"></div>
+            <div class="ring-wrap" style="width:160px; height:160px;">
+              <svg width="160" height="160" viewBox="0 0 176 176">
+                <circle cx="88" cy="88" r="${r}" fill="none" stroke="rgba(11,36,21,0.16)" stroke-width="10" stroke-linecap="round"/>
+                <circle cx="88" cy="88" r="${r}" fill="none" stroke="#0B2415" stroke-width="10" stroke-linecap="round"
+                  stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${dashOffset.toFixed(1)}"/>
+              </svg>
+              <div class="ring-center">
+                ${ICONS.lockOpen}
+                <div style="font-size:30px; font-weight:700; letter-spacing:-1px; margin-top:2px;">${(snap.doorRemainingMs / 1000).toFixed(1)}s</div>
+                <div style="font-size:10.5px; font-weight:700; opacity:0.72; letter-spacing:0.6px;">ACCESS GRANTED</div>
+              </div>
+            </div>
+            <div style="height:14px;"></div>
+            <div class="h-tile-foot" style="background:rgba(255,255,255,0.28);">
+              <span style="font-size:12.5px; font-weight:600;">Relay open for ${(snap.doorRemainingMs / 1000).toFixed(1)}s remaining</span>
+              <button onclick="setGateKeyPreset('standby')" style="width:34px; height:34px; border-radius:50%; border:none; background:rgba(0,0,0,0.14); color:#0B2415; display:grid; place-items:center; cursor:pointer;">
+                ${ICONS.close}
+              </button>
+            </div>
+          </div>
+        `;
+      } else if (active) {
+        heroHtml = `
+          <div class="h-hero-tile" style="background:var(--accent); color:#fff;">
+            <div style="display:flex; align-items:center; justify-content:space-between;">
+              <div>
+                <div style="font-size:18px; font-weight:700;">Gate Key Active</div>
+                <div style="font-size:12.5px; opacity:0.78;">${p.role} · Key #${p.userId}</div>
+              </div>
+              ${hSwitch(true, "setGateKeyPreset('standby')", true)}
+            </div>
+            <div style="height:14px;"></div>
+            <div class="ring-wrap">
+              <svg width="176" height="176" viewBox="0 0 176 176">
+                <circle cx="88" cy="88" r="${r}" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="11" stroke-linecap="round"/>
+                <circle cx="88" cy="88" r="${r}" fill="none" stroke="#FFFFFF" stroke-width="11" stroke-linecap="round"
+                  stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${dashOffset.toFixed(1)}"/>
+              </svg>
+              <div class="ring-center">
+                <div style="font-size:40px; font-weight:600; letter-spacing:-1.5px; line-height:1;">${(snap.remainingMs / 1000).toFixed(1)}s</div>
+                <div style="font-size:11px; font-weight:700; opacity:0.85; letter-spacing:0.8px; margin-top:4px;">BLE WINDOW ACTIVE</div>
+              </div>
+            </div>
+            <div style="height:10px;"></div>
+            <div style="display:flex; align-items:center; justify-content:center; gap:6px; font-size:12.5px; opacity:0.9;">
+              ${ICONS.bt}
+              <span>${snap.bleAuthLabel}</span>
+            </div>
+            ${snap.offlineModeNote ? `
+              <div style="text-align:center; font-size:12px; color:var(--tile-amber); font-weight:600; margin-top:6px;">
+                ${snap.offlineModeNote}
+              </div>
+            ` : ''}
+            <div style="height:14px;"></div>
+            <div class="h-tile-foot" style="background:rgba(255,255,255,0.22);">
+              <button onclick="startInteractiveCountdown()" style="border:none; background:transparent; color:#fff; font-family:inherit; font-size:13px; font-weight:600; display:flex; align-items:center; gap:8px; cursor:pointer;">
+                ${ICONS.refresh}
+                <span>Re-verify 15s window</span>
+              </button>
+              <button onclick="setGateKeyPreset('standby')" style="border:none; border-radius:999px; background:rgba(0,0,0,0.7); color:#fff; font-family:inherit; font-size:12.5px; font-weight:700; padding:8px 14px; cursor:pointer;">
+                Stop
+              </button>
+            </div>
+          </div>
+        `;
+      } else {
+        heroHtml = `
+          <div class="h-card">
+            <div style="display:flex; align-items:center; justify-content:space-between;">
+              <div>
+                <div style="font-size:17px; font-weight:600; color:var(--ink);">Gate Key</div>
+                <div style="font-size:12.5px; color:var(--muted);">${p.role} · Key #${p.userId}</div>
+              </div>
+              ${hSwitch(false, "state.showBiometricPrompt=true; render();", false)}
+            </div>
+            <div style="height:16px;"></div>
+            <div class="ring-wrap" style="background:var(--well); border-radius:50%;">
+              <svg width="176" height="176" viewBox="0 0 176 176">
+                <circle cx="88" cy="88" r="${r}" fill="none" stroke="var(--line)" stroke-width="11"/>
+              </svg>
+              <div class="ring-center" style="color:var(--muted);">
+                ${ICONS.lock}
+                <div style="font-size:12px; font-weight:700; letter-spacing:0.8px; margin-top:6px;">15s KEY LOCKED</div>
+              </div>
+            </div>
+            <div style="height:12px;"></div>
+            <div style="display:flex; align-items:center; justify-content:center; gap:6px; font-size:12.5px; color:${hasError ? 'var(--bad)' : 'var(--muted)'}; text-align:center;">
+              ${ICONS.bt}
+              <span>${hasError ? 'Bluetooth Advertise permission was denied.' : 'Biometric confirmation starts a 15-second rotating BLE broadcast'}</span>
+            </div>
+            ${snap.biometricError ? `
+              <div style="margin-top:10px; border-radius:14px; background:rgba(255,143,134,0.16); padding:10px 12px; font-size:12.5px; color:var(--ink);">
+                ${snap.biometricError}
+              </div>
+            ` : ''}
+            <div style="height:14px;"></div>
+            <button class="h-btn lg primary" onclick="state.showBiometricPrompt=true; render();">
+              ${ICONS.fingerprint}
+              <span>Verify &amp; Unlock Key (15s)</span>
+            </button>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="screen-body">
+          ${heroHtml}
+
+          <div class="mini-grid">
+            <div class="h-mini ${proxOnline ? 'active' : ''}">
+              <div style="display:flex; align-items:center; justify-content:space-between;">
+                <div class="h-mini-ico">${ICONS.loc}</div>
+                <span style="font-size:11.5px; font-weight:600; opacity:0.8;">Limit 1.5m</span>
+              </div>
+              <div>
+                <div style="font-size:20px; font-weight:600;">${distText}</div>
+                <div style="font-size:12.5px; opacity:0.78;">Distance</div>
+              </div>
+            </div>
+
+            <div class="h-mini">
+              <div style="display:flex; align-items:center; justify-content:space-between;">
+                <div class="h-mini-ico" style="color:var(--ink);">${ICONS.wifi}</div>
+                <span style="font-size:11.5px; font-weight:600; color:var(--muted);">${isOffline ? 'Awaiting Wi-Fi' : 'Scanner Online'}</span>
+              </div>
+              <div>
+                <div style="font-size:20px; font-weight:600; color:var(--ink);">${rssiText}</div>
+                <div style="font-size:12.5px; color:var(--muted);">Smooth RSSI</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="h-extra">
+            <div class="h-extra-ico" style="color:${proxOnline ? 'var(--good)' : 'var(--muted)'};">
+              ${proxOnline ? ICONS.check : ICONS.lockSm}
+            </div>
+            <div style="flex:1; min-width:0;">
+              <div style="font-size:14px; font-weight:600; color:var(--ink);">Gate Proximity Status</div>
+              <div style="font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                ${proxOnline ? `IN_RANGE (${unlocked ? 'HMAC_WIFI_NONCE' : 'ROTATING_HMAC'})` : 'PHONE_NOT_DETECTED'}
+              </div>
+            </div>
+            ${statusBadge}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderProfileScreen(snap) {
+      const p = SAMPLE_DATA.pairing;
+      const isOffline = !!snap.profileError;
+      return `
+        <div class="screen-body">
+          <div style="font-size:22px; font-weight:600; color:var(--ink); padding:0 4px;">My Access Profile</div>
+
+          <div class="h-card" style="display:flex; align-items:center; gap:16px;">
+            <div style="position:relative; width:64px; height:64px; flex-shrink:0;">
+              ${snap.profileHasPhoto ? `
+                <div style="width:64px; height:64px; border-radius:50%; overflow:hidden; border:1.5px solid var(--line);">
+                  <svg viewBox="0 0 64 64" width="64" height="64">
+                    <defs><linearGradient id="av2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3563EA"/><stop offset="1" stop-color="#63CC87"/></linearGradient></defs>
+                    <rect width="64" height="64" fill="url(#av2)" opacity="0.45"/>
+                    <circle cx="32" cy="24" r="11" fill="#F5F5F7"/>
+                    <path d="M14 56c2-11 10-16 18-16s16 5 18 16" fill="#F5F5F7"/>
+                  </svg>
+                </div>
+              ` : `
+                <div style="width:64px; height:64px; border-radius:50%; background:rgba(53,99,234,0.22); border:1.5px solid rgba(53,99,234,0.4); display:grid; place-items:center; color:var(--accent-text); font-size:21px; font-weight:700;">AM</div>
+              `}
+              <span style="position:absolute; right:0; bottom:0; width:15px; height:15px; border-radius:50%; background:var(--accent); border:2.5px solid var(--solid);"></span>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:6px;">
+              <div style="font-size:18px; font-weight:700; color:var(--ink);">${p.name}</div>
+              <div style="display:flex; gap:8px; align-items:center;">
+                ${hBadge(p.role, "#3563EA", false, true)}
+                ${hBadge("ACTIVE", "var(--good)", true, false)}
+              </div>
+              <div style="font-size:12px; color:var(--muted);">User ID #${p.userId} &bull; ${isOffline ? '-' : p.sampleCount} face sample(s)</div>
+            </div>
+          </div>
+
+          ${snap.profileError ? `
+            <div class="h-card r18" style="background:rgba(243,197,90,0.14); border-color:rgba(243,197,90,0.4); display:flex; align-items:center; gap:10px;">
+              <span style="color:var(--warn);">${ICONS.warn}</span>
+              <span style="font-size:12.5px; color:var(--ink);">${snap.profileError}</span>
+            </div>
+          ` : ''}
+
+          <div class="h-card">
+            <div style="font-size:16px; font-weight:600; color:var(--ink); margin-bottom:4px;">Key &amp; Gate Configuration</div>
+            <div class="fact-row"><span class="k">Calibrated 1m RSSI</span><span class="v">${p.txPower1m} dBm</span></div>
+            <div class="fact-row"><span class="k">Static Token</span><span class="v mono">${p.token}</span></div>
+            <div class="fact-row"><span class="k">Service UUID</span><span class="v mono">${p.uuid}</span></div>
+            <div class="fact-row"><span class="k">Enrolled Since</span><span class="v">${isOffline ? 'Never' : p.createdAt}</span></div>
+            ${!isOffline ? `
+              <div class="fact-row"><span class="k">BLE 2FA Required</span><span class="v">Enabled</span></div>
+              <div class="fact-row"><span class="k">Strict Dynamic HMAC</span><span class="v">Strict (App Only)</span></div>
+              <div class="fact-row"><span class="k">Proximity Threshold</span><span class="v">1.5 m</span></div>
+              <div class="fact-row"><span class="k">Unlock Duration</span><span class="v">5.0 s</span></div>
+            ` : ''}
+          </div>
+
+          <div class="h-card" style="display:flex; flex-direction:column; gap:12px;">
+            <div style="font-size:16px; font-weight:600; color:var(--ink);">UNO Q LAN Endpoint</div>
+            <div>
+              <div class="h-field-label">Gate Base URL</div>
+              <input class="h-field" type="text" value="${snap.baseUrlDraft}" oninput="state.baseUrlDraft=this.value" />
+            </div>
+            ${snap.baseUrlMessage ? `<div style="font-size:12px; color:var(--accent-text); font-weight:500;">${snap.baseUrlMessage}</div>` : ''}
+            <div style="display:flex; gap:10px;">
+              <button class="h-btn primary" style="flex:1; height:42px;" onclick="state.baseUrlMessage='Updated Gate URL'; state.toast='Gate endpoint saved'; render();">Save &amp; Sync</button>
+              <button class="h-btn secondary" style="flex:1; height:42px;" onclick="state.toast='TLS certificate pin cleared'; render();">Reset TLS Pin</button>
+            </div>
+          </div>
+
+          <div class="h-extra" style="cursor:pointer;" onclick="state.showUnpairDialog=true; render();">
+            <div class="h-extra-ico" style="color:var(--bad);">${ICONS.trash}</div>
+            <div style="flex:1;">
+              <div style="font-size:14px; font-weight:600; color:var(--ink);">Unpair Phone &amp; Wipe Secret Key</div>
+              <div style="font-size:12px; color:var(--muted);">Erase encrypted HMAC key from Android Keystore</div>
+            </div>
+            <span style="color:var(--muted);">${ICONS.chevron}</span>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderLogsScreen(snap) {
+      const allLogs = snap.logsPreset === "empty" ? [] : SAMPLE_DATA.logs;
+      const filtered = allLogs.filter(item => {
+        if (snap.logFilter === "GRANTED") return item.decision.startsWith("GRANTED");
+        if (snap.logFilter === "DENIED") return item.decision.startsWith("DENIED");
+        return true;
+      });
+      const grantedCount = snap.logsPreset === "empty" ? 0 : 4;
+      const deniedCount = snap.logsPreset === "empty" ? 0 : 1;
+
+      return `
+        <div class="screen-body">
+          <div style="display:flex; align-items:flex-end; justify-content:space-between; padding:0 4px;">
+            <div style="font-size:22px; font-weight:600; color:var(--ink);">My Entry History</div>
+            <div style="font-size:11.5px; color:var(--muted);">Last: ${snap.logsPreset === "empty" ? "Never" : "10 Dec, 08:21 PM"}</div>
+          </div>
+
+          <div class="mini-grid">
+            <div class="h-hero-tile" style="background:var(--tile-green); color:var(--tile-green-ink);">
+              <div style="font-size:12px; font-weight:600; opacity:0.78;">Entries Granted</div>
+              <div style="font-size:28px; font-weight:700; letter-spacing:-0.8px; margin-top:4px;">${grantedCount}</div>
+            </div>
+            ${deniedCount > 0 ? `
+              <div class="h-hero-tile" style="background:var(--tile-coral); color:var(--tile-coral-ink);">
+                <div style="font-size:12px; font-weight:600; opacity:0.78;">Denied Attempts</div>
+                <div style="font-size:28px; font-weight:700; letter-spacing:-0.8px; margin-top:4px;">${deniedCount}</div>
+              </div>
+            ` : `
+              <div class="h-card" style="padding:16px 18px;">
+                <div style="font-size:12px; font-weight:600; color:var(--muted);">Denied Attempts</div>
+                <div style="font-size:28px; font-weight:600; color:var(--ink); margin-top:4px;">0</div>
+              </div>
+            `}
+          </div>
+
+          <div class="h-seg">
+            <button class="h-seg-opt ${snap.logFilter === 'ALL' ? 'selected' : ''}" onclick="state.logFilter='ALL'; render();">All (${allLogs.length})</button>
+            <button class="h-seg-opt ${snap.logFilter === 'GRANTED' ? 'selected' : ''}" onclick="state.logFilter='GRANTED'; render();">Granted</button>
+            <button class="h-seg-opt ${snap.logFilter === 'DENIED' ? 'selected' : ''}" onclick="state.logFilter='DENIED'; render();">Denied</button>
+          </div>
+
+          ${snap.logsError ? `
+            <div class="h-card r18" style="background:rgba(243,197,90,0.14); border-color:rgba(243,197,90,0.4); display:flex; align-items:center; gap:8px;">
+              <span style="color:var(--warn);">${ICONS.warn}</span>
+              <span style="font-size:12.5px; color:var(--ink);">${snap.logsError}</span>
+            </div>
+          ` : ''}
+
+          ${filtered.length === 0 ? `
+            <div class="h-card" style="display:flex; align-items:center; gap:12px;">
+              <div class="h-extra-ico" style="color:var(--muted);">${ICONS.history}</div>
+              <span style="font-size:13px; color:var(--muted);">No access events recorded for your account yet.</span>
+            </div>
+          ` : `
+            <div style="display:flex; flex-direction:column; gap:10px;">
+              ${filtered.map(item => {
+                const isGranted = item.decision.startsWith("GRANTED");
+                const color = isGranted ? "var(--good)" : "var(--bad)";
+                const pct = Math.round(item.confidence * 100);
+                return `
+                  <div class="h-card r18" style="display:flex; gap:12px; align-items:flex-start;">
+                    <div class="h-extra-ico" style="color:${color};">${ICONS.cam}</div>
+                    <div style="flex:1; min-width:0; display:flex; flex-direction:column; gap:6px;">
+                      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                        ${hBadge(item.decision, color, true)}
+                        <span style="font-size:11.5px; color:var(--muted);">${item.createdAt}</span>
+                      </div>
+                      <div style="display:flex; align-items:center; justify-content:space-between;">
+                        <span style="font-size:14px; font-weight:600; color:var(--ink);">${item.source}</span>
+                        <span style="font-size:12px; color:var(--muted);">Face match ${pct}%</span>
+                      </div>
+                      ${item.detail ? `<div style="font-size:12px; color:var(--accent-text); font-weight:500;">${item.detail}</div>` : ''}
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    function renderPhoneShell(page, bodyHtml, snap, interactive = true) {
+      const showTabbar = page !== "onboarding";
+      const navClick = (tab) => interactive ? `onclick="goToPage('${tab}')"` : "";
+      const isLive = snap.isBroadcasting || snap.doorUnlocked;
+
+      return `
+        <div class="phone-frame">
+          <div class="phone-screen">
+            <div class="sys-status-bar">
+              <span>22:40</span>
+              <div class="camera-hole"></div>
+              <div class="sys-icons"><span>5G</span><span>94%</span></div>
+            </div>
+
+            ${renderTopBar(page, snap)}
+            ${bodyHtml}
+
+            ${showTabbar ? `
+              <div class="hovira-tabbar-wrap">
+                <nav class="hovira-tabbar">
+                  <button class="tabbar-item ${page === 'gate_key' ? 'active' : ''}" ${navClick('gate_key')}>
+                    <div style="position:relative; display:grid;">
+                      ${ICONS.key}
+                      ${isLive ? `<span class="tab-live-dot"></span>` : ''}
+                    </div>
+                    <span>Gate Key</span>
+                  </button>
+                  <button class="tabbar-item ${page === 'profile' ? 'active' : ''}" ${navClick('profile')}>
+                    ${ICONS.person}
+                    <span>Profile</span>
+                  </button>
+                  <button class="tabbar-item ${page === 'logs' ? 'active' : ''}" ${navClick('logs')}>
+                    ${ICONS.history}
+                    <span>Logs</span>
+                  </button>
+                </nav>
+              </div>
+            ` : ''}
+
+            <div class="sys-gesture-bar"><div class="sys-gesture-pill"></div></div>
+
+            ${interactive && snap.toast ? `
+              <div class="h-toast">
+                <span style="color:var(--toast-check); display:grid;">${ICONS.check}</span>
+                <span>${snap.toast}</span>
+                <button onclick="state.toast=null; render();" style="border:none; border-radius:999px; background:rgba(128,128,128,0.2); color:inherit; font-family:inherit; font-size:11px; font-weight:700; padding:3px 9px; cursor:pointer;">OK</button>
+              </div>
+            ` : ''}
+
+            ${interactive && page === 'profile' && snap.showUnpairDialog ? `
+              <div class="phone-overlay">
+                <div class="h-drawer-sheet">
+                  <div style="font-size:20px; font-weight:700; color:var(--ink);">Unpair Companion Phone?</div>
+                  <div style="font-size:13.5px; line-height:20px; color:var(--muted);">
+                    This erases your encrypted HMAC secret key from this phone. You will need to scan a new Pairing QR from UNO Q Personnel to re-register.
+                  </div>
+                  <div style="height:1px; background:var(--line);"></div>
+                  <div style="display:flex; gap:10px;">
+                    <button class="h-btn secondary" style="flex:1;" onclick="state.showUnpairDialog=false; render();">Cancel</button>
+                    <button class="h-btn danger" style="flex:1;" onclick="state.showUnpairDialog=false; goToPage('onboarding');">Unpair &amp; Wipe</button>
+                  </div>
+                </div>
+              </div>
+            ` : ''}
+
+            ${interactive && page === 'gate_key' && snap.showBiometricPrompt ? `
+              <div class="phone-overlay" onclick="if(event.target===this){state.showBiometricPrompt=false;render();}">
+                <div class="h-drawer-sheet" style="align-items:center; text-align:center;">
+                  <div style="font-size:18px; font-weight:700; color:var(--ink);">Unlock 15-Second Gate Key</div>
+                  <div style="font-size:13px; color:var(--muted);">Confirm fingerprint, face, or device PIN to activate BLE proximity broadcast.</div>
+                  <button onclick="state.showBiometricPrompt=false; startInteractiveCountdown();"
+                    style="width:68px; height:68px; border-radius:50%; border:2px solid var(--accent); background:rgba(53,99,234,0.16); color:var(--accent-text); display:grid; place-items:center; cursor:pointer; margin:4px 0;">
+                    ${ICONS.fingerprint}
+                  </button>
+                  <div style="font-size:12px; font-weight:600; color:var(--accent-text);">Tap sensor to authenticate</div>
+                  <button class="h-btn secondary" onclick="state.showBiometricPrompt=false; render();">Cancel</button>
+                </div>
+              </div>
+            ` : ''}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderInspector() {
+      const p = state.activePage;
+      let presetsHtml = "";
+      let fileRef = "";
+
+      if (p === "onboarding") {
+        fileRef = "OnboardingScreen.kt + QrScannerView.kt";
+        presetsHtml = `
+          <div class="state-pills">
+            <button class="state-pill ${state.onboardingScanMode && state.onboardingHasPerm ? 'active' : ''}" onclick="setOnboardingPreset('scan')"><span>Scan Pairing QR</span><small>CCTV Cam Style</small></button>
+            <button class="state-pill ${state.onboardingScanMode && !state.onboardingHasPerm ? 'active' : ''}" onclick="setOnboardingPreset('perm')"><span>Permission Prompt</span><small>Glass Card</small></button>
+            <button class="state-pill ${!state.onboardingScanMode && !state.onboardingBusy && !state.onboardingError ? 'active' : ''}" onclick="setOnboardingPreset('paste')"><span>Paste Pairing JSON</span><small>Well Input</small></button>
+            <button class="state-pill ${state.onboardingBusy ? 'active' : ''}" onclick="setOnboardingPreset('busy')"><span>Verifying Pairing</span><small>Loading Pill</small></button>
+            <button class="state-pill ${state.onboardingError ? 'active' : ''}" onclick="setOnboardingPreset('error')"><span>Error Banner</span><small>Danger Glass</small></button>
+          </div>
+        `;
+      } else if (p === "gate_key") {
+        fileRef = "GateKeyScreen.kt + HoviraComponents.kt";
+        presetsHtml = `
+          <div class="state-pills">
+            <button class="state-pill ${state.gateKeyPreset === 'standby' ? 'active' : ''}" onclick="setGateKeyPreset('standby')"><span>Standby (Locked)</span><small>Glass Card</small></button>
+            <button class="state-pill ${state.gateKeyPreset === 'active' ? 'active' : ''}" onclick="setGateKeyPreset('active')"><span>15s Key Active</span><small>Cobalt Hero</small></button>
+            <button class="state-pill ${state.gateKeyPreset === 'unlocked' ? 'active' : ''}" onclick="setGateKeyPreset('unlocked')"><span>Door Unlocked</span><small>Mint Tile</small></button>
+            <button class="state-pill ${state.gateKeyPreset === 'offline' ? 'active' : ''}" onclick="setGateKeyPreset('offline')"><span>Offline BLE Mode</span><small>Amber Note</small></button>
+            <button class="state-pill ${state.gateKeyPreset === 'error' ? 'active' : ''}" onclick="setGateKeyPreset('error')"><span>Biometric / BLE Error</span><small>Alert</small></button>
+          </div>
+        `;
+      } else if (p === "profile") {
+        fileRef = "ProfileScreen.kt + HoviraComponents.kt";
+        presetsHtml = `
+          <div class="state-pills">
+            <button class="state-pill ${state.profilePreset === 'synced' ? 'active' : ''}" onclick="setProfilePreset('synced')"><span>Synced Profile</span><small>Facts + Pill</small></button>
+            <button class="state-pill ${state.profilePreset === 'offline' ? 'active' : ''}" onclick="setProfilePreset('offline')"><span>Offline Fallback</span><small>Initials</small></button>
+            <button class="state-pill ${state.profilePreset === 'unpair_dialog' ? 'active' : ''}" onclick="setProfilePreset('unpair_dialog')"><span>Unpair Sheet Modal</span><small>Drawer Style</small></button>
+          </div>
+        `;
+      } else {
+        fileRef = "LogsScreen.kt + HoviraComponents.kt";
+        presetsHtml = `
+          <div class="state-pills">
+            <button class="state-pill ${state.logsPreset === 'populated' ? 'active' : ''}" onclick="setLogsPreset('populated')"><span>Entry History</span><small>Pastel KPIs</small></button>
+            <button class="state-pill ${state.logsPreset === 'empty' ? 'active' : ''}" onclick="setLogsPreset('empty')"><span>Empty State</span><small>0 Events</small></button>
+            <button class="state-pill ${state.logsPreset === 'error' ? 'active' : ''}" onclick="setLogsPreset('error')"><span>Offline Banner</span><small>Warning</small></button>
+          </div>
+        `;
+      }
+
+      return `
+        <aside class="inspector-panel">
+          <div class="inspector-section">
+            <h3>Screen States</h3>
+            ${presetsHtml}
+          </div>
+          <div class="inspector-section">
+            <h3>Jetpack Compose Source</h3>
+            <div class="source-ref">
+              <code>${fileRef}</code><br/>
+              Themed via <code>Theme.kt</code> (Dark + Light <code>HoviraPalette</code> &amp; <code>HoviraBackdrop</code>)
+            </div>
+          </div>
+          <div class="inspector-section">
+            <h3>Hovira Tokens Applied</h3>
+            <div class="token-grid">
+              <div class="token-chip"><span class="swatch" style="background:#1D1B19;"></span>Ground #1D1B19</div>
+              <div class="token-chip"><span class="swatch" style="background:#3563EA;"></span>Accent #3563EA</div>
+              <div class="token-chip"><span class="swatch" style="background:#63CC87;"></span>Mint #63CC87</div>
+              <div class="token-chip"><span class="swatch" style="background:#F39A7C;"></span>Coral #F39A7C</div>
+              <div class="token-chip"><span class="swatch" style="background:#F3C35C;"></span>Amber #F3C35C</div>
+              <div class="token-chip"><span class="swatch" style="background:#FF5A4F;"></span>Live #FF5A4F</div>
+              <div class="token-chip"><span class="swatch" style="background:#2A2A2E;"></span>Solid #2A2A2E</div>
+              <div class="token-chip"><span class="swatch" style="background:#D9D4CC;"></span>Light #D9D4CC</div>
+            </div>
+          </div>
+        </aside>
+      `;
+    }
+
+    function render() {
+      document.querySelectorAll("#theme-bar .wb-btn").forEach(btn => {
+        btn.classList.toggle("active", (btn.dataset.themeBtn === "dark") === state.isDark);
+      });
+      document.querySelectorAll("#view-mode-bar .wb-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.mode === state.viewMode);
+      });
+      const pageNav = document.getElementById("page-nav-bar");
+      pageNav.style.display = state.viewMode === "interactive" ? "inline-flex" : "none";
+      pageNav.querySelectorAll(".wb-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.page === state.activePage);
+      });
+
+      const main = document.getElementById("wb-main");
+      if (state.viewMode === "interactive") {
+        let body = "";
+        if (state.activePage === "onboarding") body = renderOnboardingScreen(state);
+        else if (state.activePage === "gate_key") body = renderGateKeyScreen(state);
+        else if (state.activePage === "profile") body = renderProfileScreen(state);
+        else body = renderLogsScreen(state);
+
+        main.innerHTML = `
+          <div class="interactive-layout">
+            ${renderInspector()}
+            ${renderPhoneShell(state.activePage, body, state, true)}
+          </div>
+        `;
+      } else {
+        const snapUnlocked = {
+          ...state, isBroadcasting: true, remainingMs: 11400, doorUnlocked: true, doorRemainingMs: 4200,
+          bleAuthLabel: "Offline HMAC + Wi-Fi Nonce", offlineModeNote: null, biometricError: null,
+        };
+        const snapOnboarding = { ...state, onboardingScanMode: true, onboardingHasPerm: true, onboardingError: null };
+        const snapProfile = { ...state, profileHasPhoto: true, profileError: null, baseUrlMessage: null };
+        const snapLogs = { ...state, logsPreset: "populated", logFilter: "ALL", logsError: null };
+
+        main.innerHTML = `
+          <div class="gallery-grid">
+            <div class="gallery-item">
+              <div class="gallery-label">1. Onboarding <span>OnboardingScreen.kt</span></div>
+              ${renderPhoneShell("onboarding", renderOnboardingScreen(snapOnboarding), snapOnboarding, false)}
+            </div>
+            <div class="gallery-item">
+              <div class="gallery-label">2. Gate Key (Unlocked) <span>GateKeyScreen.kt</span></div>
+              ${renderPhoneShell("gate_key", renderGateKeyScreen(snapUnlocked), snapUnlocked, false)}
+            </div>
+            <div class="gallery-item">
+              <div class="gallery-label">3. Profile <span>ProfileScreen.kt</span></div>
+              ${renderPhoneShell("profile", renderProfileScreen(snapProfile), snapProfile, false)}
+            </div>
+            <div class="gallery-item">
+              <div class="gallery-label">4. Logs <span>LogsScreen.kt</span></div>
+              ${renderPhoneShell("logs", renderLogsScreen(snapLogs), snapLogs, false)}
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    render();
+  </script>
+</body>
+</html>

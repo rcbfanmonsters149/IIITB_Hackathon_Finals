@@ -1,0 +1,905 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin &amp; Enrollment &mdash; UNO Q Access Gate</title>
+  <style>
+    :root {
+      --bg: #0a0a0a;
+      --card: rgba(12, 15, 20, 0.66);
+      --subtle: rgba(255, 255, 255, 0.06);
+      --border: rgba(255, 255, 255, 0.16);
+      --text: #f8fafc;
+      --muted: #e2e8f0;
+      --accent: #69ff52;
+      --green: #4ade80;
+      --red: #f87171;
+      --amber: #fbbf24;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      overflow-x: hidden;
+    }
+    #stipple-gradient-bg {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 0;
+      pointer-events: none;
+      display: block;
+    }
+    header, main {
+      position: relative;
+      z-index: 1;
+    }
+    header {
+      padding: 14px 24px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: rgba(10, 12, 16, 0.84);
+      backdrop-filter: blur(10px);
+    }
+    h1 { margin: 0; font-size: 1.2rem; font-weight: 700; }
+    nav.top-nav { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    a.nav-btn, button {
+      padding: 8px 13px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #ffffff;
+      color: var(--text);
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.86rem;
+      cursor: pointer;
+    }
+    a.nav-btn:hover, button.secondary:hover { background: #eef1f4; }
+    a.nav-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+    button.secondary { background: #f3f4f6; }
+    button.green { background: var(--green); border-color: var(--green); color: #ffffff; }
+    button.red { background: var(--red); border-color: var(--red); color: #ffffff; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    main {
+      max-width: 1400px;
+      margin: 24px auto;
+      padding: 0 30px 36px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+      gap: 28px;
+      align-items: start;
+    }
+    .card {
+      background: linear-gradient(145deg, rgba(14, 18, 25, 0.64), rgba(8, 10, 14, 0.52));
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      backdrop-filter: blur(18px) saturate(140%);
+      -webkit-backdrop-filter: blur(18px) saturate(140%);
+      box-shadow:
+        0 18px 42px rgba(0, 0, 0, 0.52),
+        inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    }
+    .card h2 { margin: 0 0 12px; font-size: 1.05rem; }
+    .card h3 { margin: 18px 0 6px; font-size: 0.94rem; }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin: 10px 0 4px; }
+    input, select {
+      width: 100%;
+      padding: 9px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: rgba(12, 15, 22, 0.72);
+      color: var(--text);
+      font-size: 0.92rem;
+    }
+    input:focus, select:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+    body.dark-surface .dropzone-card {
+      background: rgba(12, 16, 22, 0.56) !important;
+      border-color: rgba(255, 255, 255, 0.22) !important;
+      color: var(--text);
+    }
+    body.dark-surface .dropzone-card.dragover {
+      background: rgba(105, 255, 82, 0.10) !important;
+      border-color: var(--accent) !important;
+    }
+    body.dark-surface .dropzone-icon {
+      background: rgba(255, 255, 255, 0.10) !important;
+      color: #e2e8f0 !important;
+    }
+    body.dark-surface .tab-pane-box {
+      background: rgba(12, 16, 22, 0.54) !important;
+      border-color: var(--border) !important;
+      color: var(--text);
+    }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+    .badge {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--subtle);
+      color: var(--muted);
+    }
+    .badge.ok {
+      border-color: rgba(74, 222, 128, 0.55);
+      color: #86efac;
+      background: rgba(5, 16, 10, 0.72);
+    }
+    body.dark-surface.admin-surface header {
+      background: linear-gradient(145deg, rgba(10, 14, 22, 0.58), rgba(6, 9, 14, 0.46)) !important;
+    }
+    body.dark-surface.admin-surface .card {
+      background: linear-gradient(150deg, rgba(10, 14, 19, 0.56), rgba(6, 8, 12, 0.46)) !important;
+    }
+    .msg { font-size: 0.85rem; margin-top: 8px; color: var(--muted); min-height: 20px; }
+    .msg.err { color: var(--red); }
+    .msg.ok { color: var(--green); }
+    .preview-box {
+      width: 100%;
+      max-height: 240px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0f172a;
+      object-fit: contain;
+      display: block;
+      margin-top: 10px;
+    }
+    video { width: 100%; border-radius: 8px; border: 1px solid var(--border); background: #000; margin-top: 10px; }
+    .hidden { display: none !important; }
+  </style>
+  <link rel="stylesheet" href="/assets/beui-pills.css" />
+</head>
+<body class="dark-surface admin-surface">
+  <canvas id="stipple-gradient-bg" aria-hidden="true"></canvas>
+  <header>
+    <h1>Admin Controls &amp; Enrollment</h1>
+    <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
+      <nav class="top-nav">
+        <a href="/" class="nav-btn">Live Gate</a>
+        <a href="/logs" class="nav-btn">Access Logs</a>
+        <a href="/personnel" class="nav-btn">Authorized Personnel</a>
+        <a href="/admin" class="nav-btn active">Admin &amp; Enroll</a>
+      </nav>
+      <button type="button" id="btn-logout" class="secondary hidden" onclick="adminLogout()">Lock Admin</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="admin-login-box" class="card" style="max-width: 440px; margin: 28px auto;">
+      <h2>Admin Authentication</h2>
+      <p style="color: var(--muted); font-size: 0.88rem; margin-top: 0;">
+        Enter the Admin PIN to enroll faces, control the UNO Q USB camera, override the door lock, and configure 2FA proximity rules. (Default PIN: <code>1234</code>)
+      </p>
+      <label for="admin-pin">Admin PIN</label>
+      <input type="password" id="admin-pin" placeholder="Enter Admin PIN" onkeydown="if(event.key==='Enter') adminLogin()" />
+      <div class="row">
+        <button type="button" class="primary" onclick="adminLogin()">Unlock Admin Controls</button>
+      </div>
+      <div id="login-msg" class="msg"></div>
+    </section>
+
+    <div id="admin-panel" class="grid hidden">
+      <!-- Left Column: Enrollment & Manual Camera Tools -->
+      <section class="card">
+        <div class="row" style="justify-content: space-between; margin-top: 0;">
+          <h2 style="margin: 0;">1. Enroll Personnel &amp; Camera Controls</h2>
+          <span class="badge ok">Admin Unlocked</span>
+        </div>
+
+        <div id="usb-cam-tablist" class="beui-tabs-list grid-2" role="tablist" aria-label="USB Camera Controls" style="margin-top: 12px;">
+          <button type="button" class="beui-tab active" id="btn-usb-start" role="tab" aria-selected="true" onclick="controlUsbCamera('start')">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+            Start USB Cam
+          </button>
+          <button type="button" class="beui-tab" id="btn-usb-stop" role="tab" aria-selected="false" onclick="controlUsbCamera('stop')">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+            Stop USB Cam
+          </button>
+        </div>
+        <div id="usb-cam-msg" class="msg"></div>
+        <img id="usb-preview" class="preview-box" alt="UNO Q USB Camera Preview" />
+
+        <div class="row" style="margin-top: 6px;">
+          <div style="flex: 1;">
+            <label for="enroll-name">Full Name</label>
+            <input type="text" id="enroll-name" placeholder="e.g. Rahul Sharma" required />
+          </div>
+          <div style="flex: 1;">
+            <label for="enroll-role">Role</label>
+            <input type="text" id="enroll-role" value="Resident" required />
+          </div>
+        </div>
+
+        <label>Enroll Face Photo</label>
+        <div id="enroll-tablist" class="beui-tabs-list grid-3" role="tablist" aria-label="Enrollment Source">
+          <button type="button" class="beui-tab active" role="tab" aria-selected="true" onclick="switchEnrollTab('upload')">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            Upload File
+          </button>
+          <button type="button" class="beui-tab" role="tab" aria-selected="false" onclick="switchEnrollTab('browser')">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+            Browser Cam
+          </button>
+          <button type="button" class="beui-tab" role="tab" aria-selected="false" onclick="switchEnrollTab('usb')">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2"/><polygon points="22 8 16 12 22 16 22 8"/></svg>
+            UNO Q USB Cam
+          </button>
+        </div>
+
+        <input type="file" id="enroll-file" accept="image/*" class="hidden" onchange="onEnrollFileSelected()" />
+
+        <!-- Tab 1: Upload Dropzone -->
+        <div id="enroll-pane-upload" class="dropzone-card" ondragover="handleDropzoneDrag(event, true)" ondragleave="handleDropzoneDrag(event, false)" ondrop="handleDropForInput(event, 'enroll-file', onEnrollFileSelected)">
+          <div class="dropzone-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          </div>
+          <div id="enroll-file-title" style="font-weight: 600; font-size: 0.96rem; color: var(--text);">Drop face photo here</div>
+          <div id="enroll-file-sub" style="font-size: 0.82rem; color: var(--muted); margin: 4px 0 14px;">Support for JPG, PNG, WebP frontal portraits</div>
+          <div class="row" style="justify-content: center; margin-top: 0;">
+            <button type="button" class="secondary" onclick="document.getElementById('enroll-file').click()">Browse Files</button>
+          </div>
+        </div>
+
+        <!-- Tab 2: Browser Webcam -->
+        <div id="enroll-pane-browser" class="dropzone-card hidden">
+          <div class="dropzone-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+          </div>
+          <div class="row" style="justify-content: center; margin-top: 6px;">
+            <button type="button" class="secondary" onclick="toggleBrowserCam()">Start / Stop Browser Cam</button>
+            <button type="button" class="secondary" id="btn-enroll-cam" onclick="captureEnrollFromBrowserCam()" disabled>Capture Photo</button>
+          </div>
+        </div>
+
+        <!-- Tab 3: Live UNO Q USB Camera -->
+        <div id="enroll-pane-usb" class="dropzone-card hidden">
+          <div class="dropzone-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2"/><polygon points="22 8 16 12 22 16 22 8"/></svg>
+          </div>
+          <div class="row" style="justify-content: center; margin-top: 6px;">
+            <button type="button" class="secondary" id="btn-enroll-usb-cam" onclick="captureEnrollFromUsbCam()" disabled>Capture USB Cam Photo</button>
+          </div>
+        </div>
+
+        <!-- Staged Photo Confirmation Preview -->
+        <div id="enroll-staged-box" class="hidden" style="margin-top: 12px; padding: 10px 12px; border: 1px solid #d4d4d8; border-radius: 10px; background: #fafafa; display: flex; align-items: center; gap: 12px;">
+          <img id="enroll-staged-thumb" alt="Captured Face Preview" style="width: 48px; height: 48px; border-radius: 8px; object-fit: cover; border: 1px solid #e4e4e7; flex-shrink: 0;" />
+          <div style="flex: 1; min-width: 0;">
+            <div id="enroll-staged-name" style="font-weight: 600; font-size: 0.88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Photo Ready</div>
+            <div id="enroll-staged-meta" style="font-size: 0.78rem; color: var(--muted);">Click Submit below to add user to database</div>
+          </div>
+          <button type="button" class="secondary" onclick="clearStagedEnrollment()" style="padding: 6px 12px; font-size: 0.8rem;">Clear</button>
+        </div>
+
+        <!-- Final Submit Action Footer -->
+        <div style="margin-top: 14px; padding-top: 14px; border-top: 1px solid #e4e4e7;">
+          <button type="button" id="btn-submit-enroll" class="primary" onclick="submitEnrollmentForm()" style="width: 100%; height: 42px; font-size: 0.94rem;">
+            Submit &amp; Add Authorized User
+          </button>
+        </div>
+
+        <div id="enroll-msg" class="msg"></div>
+
+        <h3>Manual Verification Test</h3>
+        <video id="local-video" class="hidden" autoplay playsinline muted></video>
+        <canvas id="capture-canvas" class="hidden"></canvas>
+
+        <div id="verify-tablist" class="beui-tabs-list grid-2" role="tablist" aria-label="Verification Source">
+          <button type="button" class="beui-tab active" role="tab" aria-selected="true" onclick="switchVerifyTab('upload')">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            Upload Photo
+          </button>
+          <button type="button" class="beui-tab" role="tab" aria-selected="false" onclick="switchVerifyTab('browser')">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+            Browser Cam
+          </button>
+        </div>
+
+        <input type="file" id="verify-file" accept="image/*" class="hidden" onchange="onVerifyFileSelected()" />
+
+        <!-- Verify Tab 1: Upload Dropzone -->
+        <div id="verify-pane-upload" class="dropzone-card" ondragover="handleDropzoneDrag(event, true)" ondragleave="handleDropzoneDrag(event, false)" ondrop="handleDropForInput(event, 'verify-file', onVerifyFileSelected)">
+          <div class="dropzone-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          </div>
+          <div id="verify-file-title" style="font-weight: 600; font-size: 0.96rem; color: var(--text);">Drop test face photo here</div>
+          <div id="verify-file-sub" style="font-size: 0.82rem; color: var(--muted); margin: 4px 0 14px;">Support for JPG, PNG, WebP portraits to run live test check</div>
+          <div class="row" style="justify-content: center; margin-top: 0;">
+            <button type="button" class="secondary" onclick="document.getElementById('verify-file').click()">Browse Verify Photo</button>
+            <button type="button" class="primary" onclick="verifyFromFile()">Verify Photo</button>
+          </div>
+        </div>
+
+        <!-- Verify Tab 2: Browser Webcam -->
+        <div id="verify-pane-browser" class="dropzone-card hidden">
+          <div class="dropzone-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+          </div>
+          <div class="row" style="justify-content: center; margin-top: 6px;">
+            <button type="button" class="secondary" onclick="toggleBrowserCam()">Start / Stop Browser Cam</button>
+            <button type="button" class="primary" id="btn-verify-cam" onclick="verifyFromBrowserCam()" disabled>Verify Browser Face Now</button>
+          </div>
+        </div>
+        <div id="verify-msg" class="msg"></div>
+      </section>
+
+      <!-- Right Column: Door Override, Two-Step Settings & PIN -->
+      <section class="card">
+        <h2>2. Door Control &amp; Two-Step Proximity Settings</h2>
+
+        <h3>Manual Door Override</h3>
+        <div id="door-override-tablist" class="beui-tabs-list grid-2" role="tablist" aria-label="Manual Door Override" style="margin-top: 8px;">
+          <button type="button" class="beui-tab" id="btn-door-unlock" role="tab" aria-selected="false" onclick="manualDoor('unlock')">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>
+            Unlock Door Now
+          </button>
+          <button type="button" class="beui-tab active" id="btn-door-lock" role="tab" aria-selected="true" onclick="manualDoor('lock')">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            Lock &amp; Reset Wait State
+          </button>
+        </div>
+        <div id="door-msg" class="msg"></div>
+
+        <h3>Recognition, 30s Timer &amp; BLE RSSI Settings</h3>
+        <div class="row">
+          <div style="flex: 1;">
+            <label for="cfg-threshold">Similarity Threshold (0.20 - 0.85)</label>
+            <input type="number" step="0.01" min="0.20" max="0.85" id="cfg-threshold" />
+          </div>
+          <div style="flex: 1;">
+            <label for="cfg-duration">Door Open Countdown (ms)</label>
+            <input type="number" step="500" min="1000" max="15000" id="cfg-duration" />
+          </div>
+          <div style="flex: 1;">
+            <label for="cfg-prox-window">Proximity Timer Window (sec)</label>
+            <input type="number" step="1" min="5" max="120" id="cfg-prox-window" />
+          </div>
+        </div>
+
+        <div class="row" style="margin-top: 10px;">
+          <label style="display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text); cursor: pointer;">
+            <input type="checkbox" id="cfg-ble-required" style="width: auto;" />
+            Require Authorized Phone BLE Proximity (Step 2 2FA)
+          </label>
+        </div>
+        <div class="row" style="margin-top: 6px;">
+          <label style="display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text); cursor: pointer;">
+            <input type="checkbox" id="cfg-ble-strict-dynamic" style="width: auto;" />
+            Strict Dynamic HMAC Mode (reject static token / MAC)
+          </label>
+        </div>
+
+        <div class="row">
+          <div style="flex: 1;">
+            <label for="cfg-max-prox">Max Phone Distance (m)</label>
+            <input type="number" step="0.1" min="0.3" max="15.0" id="cfg-max-prox" />
+          </div>
+          <div style="flex: 1;">
+            <label for="cfg-prox-ttl">BLE Signal Timeout (sec)</label>
+            <input type="number" step="0.5" min="1.5" max="60.0" id="cfg-prox-ttl" />
+          </div>
+          <div style="flex: 1;">
+            <label for="cfg-path-loss">Path-Loss Exponent (n)</label>
+            <input type="number" step="0.1" min="1.5" max="4.5" id="cfg-path-loss" />
+          </div>
+        </div>
+
+        <div class="row" style="margin-top: 10px;">
+          <label style="display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text); cursor: pointer;">
+            <input type="checkbox" id="cfg-face-dist-required" style="width: auto;" />
+            Require Camera Face Closeness (YuNet Eye Geometry)
+          </label>
+        </div>
+        <div class="row">
+          <div style="flex: 1;">
+            <label for="cfg-max-face-dist">Max Camera Face Distance (m)</label>
+            <input type="number" step="0.1" min="0.4" max="8.0" id="cfg-max-face-dist" />
+          </div>
+          <div style="flex: 1;">
+            <label for="cfg-focal-px">Camera Focal px (0 = auto)</label>
+            <input type="number" step="10" min="0" max="4000" id="cfg-focal-px" />
+          </div>
+        </div>
+
+        <div class="row">
+          <button type="button" class="primary" onclick="saveSettings()">Save Settings</button>
+        </div>
+        <div id="settings-msg" class="msg"></div>
+
+        <h3>Admin PIN Security</h3>
+        <div class="row" style="align-items: flex-end;">
+          <div style="flex: 1;">
+            <label for="cfg-new-pin" style="margin-top: 0;">New Admin PIN (min 4 chars)</label>
+            <input type="password" id="cfg-new-pin" placeholder="Enter new Admin PIN" onkeydown="if(event.key==='Enter') changeAdminPin()" />
+          </div>
+          <button type="button" class="secondary" onclick="changeAdminPin()">Update PIN</button>
+        </div>
+        <div id="pin-msg" class="msg"></div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    let adminToken = sessionStorage.getItem("gate_admin_token") || "";
+    let localStream = null;
+    let previewTimer = null;
+
+    function setMsg(id, text, type = "") {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = text;
+      el.className = "msg" + (type ? " " + type : "");
+    }
+
+    async function apiFetch(url, options = {}) {
+      const headers = Object.assign({}, options.headers || {});
+      if (adminToken) headers["X-Admin-Token"] = adminToken;
+      if (options.body && typeof options.body === "string") {
+        headers["Content-Type"] = "application/json";
+      }
+      const res = await fetch(url, Object.assign({}, options, { headers }));
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (res.status === 401 && adminToken) adminLogout();
+        throw new Error(data.detail || `Request failed (${res.status})`);
+      }
+      return data;
+    }
+
+    function fileToBase64(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error("Could not read selected file."));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function adminLogin() {
+      const pin = document.getElementById("admin-pin").value;
+      try {
+        const res = await apiFetch("/api/auth/login", {
+          method: "POST",
+          body: JSON.stringify({ pin }),
+        });
+        adminToken = res.token;
+        sessionStorage.setItem("gate_admin_token", adminToken);
+        document.getElementById("admin-pin").value = "";
+        setMsg("login-msg", "");
+        renderAdminState();
+      } catch (err) {
+        setMsg("login-msg", err.message, "err");
+      }
+    }
+
+    function adminLogout() {
+      adminToken = "";
+      sessionStorage.removeItem("gate_admin_token");
+      renderAdminState();
+    }
+
+    function renderAdminState() {
+      const loggedIn = Boolean(adminToken);
+      document.getElementById("admin-login-box").classList.toggle("hidden", loggedIn);
+      document.getElementById("admin-panel").classList.toggle("hidden", !loggedIn);
+      document.getElementById("btn-logout").classList.toggle("hidden", !loggedIn);
+      if (loggedIn) {
+        loadHealth();
+        startPreviewLoop();
+      } else if (previewTimer) {
+        clearTimeout(previewTimer);
+        previewTimer = null;
+      }
+    }
+
+    async function startPreviewLoop() {
+      if (previewTimer) clearTimeout(previewTimer);
+      if (!adminToken) return;
+      const img = document.getElementById("usb-preview");
+      img.src = `/api/frame.jpg?t=${Date.now()}`;
+      previewTimer = setTimeout(startPreviewLoop, 900);
+    }
+
+    async function loadHealth() {
+      if (!adminToken) return;
+      try {
+        const h = await apiFetch("/api/health");
+        const cam = h.camera || {};
+        const camEnabled = cam.camera_enabled !== false;
+        syncSegmentedControl("usb-cam-tablist", camEnabled ? "btn-usb-start" : "btn-usb-stop");
+        syncSegmentedControl(
+          "door-override-tablist",
+          h.mcu_lock_status === "UNLOCKED" ? "btn-door-unlock" : "btn-door-lock"
+        );
+        document.getElementById("btn-enroll-usb-cam").disabled = !cam.camera_connected;
+
+        const setVal = (id, val, isBool = false) => {
+          const el = document.getElementById(id);
+          if (!el || document.activeElement === el) return;
+          if (isBool) el.checked = Boolean(val);
+          else el.value = val;
+        };
+        const s = h.settings || {};
+        setVal("cfg-threshold", s.similarity_threshold);
+        setVal("cfg-duration", s.unlock_duration_ms);
+        setVal("cfg-prox-window", s.proximity_window_sec ?? 30);
+        setVal("cfg-ble-required", s.ble_required, true);
+        setVal("cfg-ble-strict-dynamic", s.ble_strict_dynamic, true);
+        setVal("cfg-max-prox", s.max_proximity_m);
+        setVal("cfg-prox-ttl", s.proximity_ttl_sec);
+        setVal("cfg-path-loss", s.path_loss_n);
+        setVal("cfg-face-dist-required", s.face_distance_required, true);
+        setVal("cfg-max-face-dist", s.max_face_distance_m);
+        setVal("cfg-focal-px", s.camera_focal_px);
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    async function toggleBrowserCam() {
+      const video = document.getElementById("local-video");
+      if (localStream) {
+        localStream.getTracks().forEach(t => t.stop());
+        localStream = null;
+        video.classList.add("hidden");
+        document.getElementById("btn-verify-cam").disabled = true;
+        document.getElementById("btn-enroll-cam").disabled = true;
+        return;
+      }
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
+        video.srcObject = localStream;
+        video.classList.remove("hidden");
+        document.getElementById("btn-verify-cam").disabled = false;
+        document.getElementById("btn-enroll-cam").disabled = false;
+      } catch (err) {
+        setMsg("verify-msg", "Camera unavailable: " + err.message, "err");
+      }
+    }
+
+    function captureBrowserFrame() {
+      const video = document.getElementById("local-video");
+      const canvas = document.getElementById("capture-canvas");
+      canvas.width = video.videoWidth || 640;
+      canvas.height = video.videoHeight || 480;
+      canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL("image/jpeg", 0.9);
+    }
+
+    let stagedEnroll = null; // { imageBase64, label, displayName }
+
+    function setStagedEnrollment(imageBase64, label, displayName, metaText = "Photo ready — click Submit below to save to database") {
+      stagedEnroll = { imageBase64, label, displayName };
+      document.getElementById("enroll-staged-thumb").src = imageBase64;
+      document.getElementById("enroll-staged-name").textContent = displayName;
+      document.getElementById("enroll-staged-meta").textContent = metaText;
+      document.getElementById("enroll-staged-box").classList.remove("hidden");
+    }
+
+    function clearStagedEnrollment() {
+      stagedEnroll = null;
+      const input = document.getElementById("enroll-file");
+      if (input) input.value = "";
+      document.getElementById("enroll-staged-box").classList.add("hidden");
+      updateDropzoneText(
+        "enroll-file",
+        "enroll-file-title",
+        "enroll-file-sub",
+        "Drop face photo here",
+        "Support for JPG, PNG, WebP frontal portraits",
+        "Browse Files"
+      );
+    }
+
+    async function captureEnrollFromBrowserCam() {
+      if (!localStream) return;
+      const b64 = captureBrowserFrame();
+      setStagedEnrollment(b64, "browser_camera", "Browser Webcam Capture");
+      setMsg("enroll-msg", "Photo captured. Review details and click Submit & Add Authorized User.", "ok");
+    }
+
+    async function captureEnrollFromUsbCam() {
+      setMsg("enroll-msg", "Capturing frame from UNO Q USB webcam...");
+      try {
+        const res = await fetch(`/api/frame.jpg?t=${Date.now()}`, { cache: "no-store" });
+        if (!res.ok) throw new Error(`Could not capture USB frame (${res.status})`);
+        const blob = await res.blob();
+        const b64 = await fileToBase64(blob);
+        setStagedEnrollment(b64, "usb_camera", "UNO Q USB Camera Snapshot");
+        setMsg("enroll-msg", "USB cam frame captured. Click Submit & Add Authorized User to save.", "ok");
+      } catch (err) {
+        setMsg("enroll-msg", err.message || "Failed to capture USB camera frame.", "err");
+      }
+    }
+
+    async function submitEnrollmentForm() {
+      const name = document.getElementById("enroll-name").value.trim();
+      const role = document.getElementById("enroll-role").value.trim();
+      if (!name) return setMsg("enroll-msg", "Enter user's full name.", "err");
+      if (!role) return setMsg("enroll-msg", "Enter user's role.", "err");
+      if (!stagedEnroll || !stagedEnroll.imageBase64) {
+        return setMsg("enroll-msg", "Upload or capture a face photo first.", "err");
+      }
+
+      const btn = document.getElementById("btn-submit-enroll");
+      btn.disabled = true;
+      setMsg("enroll-msg", "Extracting 128-D SFace embedding & saving to database...");
+      try {
+        const res = await apiFetch("/api/enroll", {
+          method: "POST",
+          body: JSON.stringify({
+            name,
+            role,
+            ble_mac: null,
+            image_base64: stagedEnroll.imageBase64,
+            sample_label: stagedEnroll.label,
+          }),
+        });
+        const detScore = res.detection && res.detection.det_score ? `, face ${res.detection.det_score}` : "";
+        setMsg("enroll-msg", `Saved ${res.user.name} (${res.user.role}) to database — ${res.user.sample_count} sample(s)${detScore}.`, "ok");
+        document.getElementById("enroll-name").value = "";
+        clearStagedEnrollment();
+        loadHealth();
+      } catch (err) {
+        setMsg("enroll-msg", err.message, "err");
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function runVerification(imageBase64) {
+      setMsg("verify-msg", "Running YuNet + SFace verification...");
+      try {
+        const res = await apiFetch("/api/verify-image", {
+          method: "POST",
+          body: JSON.stringify({ image_base64: imageBase64 }),
+        });
+        const cls = res.decision === "GRANTED" ? "ok" : (res.decision === "WAIT_PROXIMITY" ? "" : "err");
+        setMsg(
+          "verify-msg",
+          res.faces_detected === 0
+            ? "No face detected in frame."
+            : `${res.decision}: ${res.name} (score ${res.confidence}) — ${res.detail || ""}`,
+          cls
+        );
+      } catch (err) {
+        setMsg("verify-msg", err.message, "err");
+      }
+    }
+
+    async function verifyFromBrowserCam() {
+      if (!localStream) return;
+      await runVerification(captureBrowserFrame());
+    }
+
+    async function verifyFromFile() {
+      const input = document.getElementById("verify-file");
+      if (!input.files.length) return setMsg("verify-msg", "Choose an image first.", "err");
+      try {
+        await runVerification(await fileToBase64(input.files[0]));
+      } catch (err) {
+        setMsg("verify-msg", err.message || "Failed to read selected image.", "err");
+      }
+    }
+
+    async function controlUsbCamera(action) {
+      setMsg("usb-cam-msg", action === "start" ? "Starting USB camera..." : "Stopping USB camera...");
+      try {
+        const res = await apiFetch(`/api/camera/${action}`, { method: "POST", body: "{}" });
+        setMsg("usb-cam-msg", res.camera.camera_enabled ? "USB camera monitoring active." : "USB camera paused.", "ok");
+        await loadHealth();
+      } catch (err) {
+        setMsg("usb-cam-msg", err.message, "err");
+      }
+    }
+
+    async function manualDoor(action) {
+      try {
+        const res = await apiFetch(`/api/door/${action}`, { method: "POST", body: "{}" });
+        setMsg("door-msg", `Command sent (${action}) — Gate state: ${res.gate_status}`, "ok");
+      } catch (err) {
+        setMsg("door-msg", err.message, "err");
+      }
+    }
+
+    async function saveSettings() {
+      try {
+        const res = await apiFetch("/api/settings", {
+          method: "POST",
+          body: JSON.stringify({
+            similarity_threshold: Number(document.getElementById("cfg-threshold").value),
+            unlock_duration_ms: Number(document.getElementById("cfg-duration").value),
+            proximity_window_sec: Number(document.getElementById("cfg-prox-window").value),
+            ble_required: document.getElementById("cfg-ble-required").checked,
+            ble_strict_dynamic: document.getElementById("cfg-ble-strict-dynamic").checked,
+            max_proximity_m: Number(document.getElementById("cfg-max-prox").value),
+            proximity_ttl_sec: Number(document.getElementById("cfg-prox-ttl").value),
+            path_loss_n: Number(document.getElementById("cfg-path-loss").value),
+            face_distance_required: document.getElementById("cfg-face-dist-required").checked,
+            max_face_distance_m: Number(document.getElementById("cfg-max-face-dist").value),
+            camera_focal_px: Number(document.getElementById("cfg-focal-px").value),
+          }),
+        });
+        const s = res.settings;
+        setMsg(
+          "settings-msg",
+          `Saved: face>=${s.similarity_threshold}, BLE 2FA=${s.ble_required ? "ON" : "OFF"} (${s.proximity_window_sec}s window, <=${s.max_proximity_m}m), close=${s.unlock_duration_ms}ms`,
+          "ok"
+        );
+        loadHealth();
+      } catch (err) {
+        setMsg("settings-msg", err.message, "err");
+      }
+    }
+
+    async function changeAdminPin() {
+      const input = document.getElementById("cfg-new-pin");
+      const newPin = input.value.trim();
+      if (newPin.length < 4) return setMsg("pin-msg", "PIN must be at least 4 characters.", "err");
+      try {
+        await apiFetch("/api/auth/change-pin", {
+          method: "POST",
+          body: JSON.stringify({ new_pin: newPin }),
+        });
+        input.value = "";
+        setMsg("pin-msg", "Admin PIN updated.", "ok");
+      } catch (err) {
+        setMsg("pin-msg", err.message, "err");
+      }
+    }
+
+    function syncSegmentedControl(listId, activeBtnId) {
+      const listEl = document.getElementById(listId);
+      if (!listEl) return;
+      listEl.querySelectorAll(".beui-tab").forEach((btn) => {
+        const isTarget = btn.id === activeBtnId;
+        btn.classList.toggle("active", isTarget);
+        btn.setAttribute("aria-selected", isTarget ? "true" : "false");
+      });
+    }
+
+    function switchTabGroup(tablistId, paneMap, activeKey) {
+      const keys = Object.keys(paneMap);
+      keys.forEach((key) => {
+        document.getElementById(paneMap[key]).classList.toggle("hidden", key !== activeKey);
+      });
+      const listEl = document.getElementById(tablistId);
+      if (!listEl) return;
+      listEl.querySelectorAll(".beui-tab").forEach((btn, idx) => {
+        btn.setAttribute("aria-selected", keys[idx] === activeKey ? "true" : "false");
+      });
+    }
+
+    function switchEnrollTab(tabName) {
+      switchTabGroup(
+        "enroll-tablist",
+        { upload: "enroll-pane-upload", browser: "enroll-pane-browser", usb: "enroll-pane-usb" },
+        tabName
+      );
+    }
+
+    function switchVerifyTab(tabName) {
+      switchTabGroup(
+        "verify-tablist",
+        { upload: "verify-pane-upload", browser: "verify-pane-browser" },
+        tabName
+      );
+    }
+
+    function updateDropzoneText(inputId, titleId, subId, defaultTitle, defaultSub, actionLabel) {
+      const input = document.getElementById(inputId);
+      const title = document.getElementById(titleId);
+      const sub = document.getElementById(subId);
+      if (input && input.files && input.files.length) {
+        const f = input.files[0];
+        const kb = Math.max(1, Math.round(f.size / 1024));
+        title.textContent = f.name;
+        sub.textContent = `Ready (${kb} KB) — click ${actionLabel}`;
+      } else {
+        title.textContent = defaultTitle;
+        sub.textContent = defaultSub;
+      }
+    }
+
+    async function onEnrollFileSelected() {
+      const input = document.getElementById("enroll-file");
+      updateDropzoneText(
+        "enroll-file",
+        "enroll-file-title",
+        "enroll-file-sub",
+        "Drop face photo here",
+        "Support for JPG, PNG, WebP frontal portraits",
+        "Submit & Add Authorized User"
+      );
+      if (input && input.files && input.files.length) {
+        const f = input.files[0];
+        try {
+          const b64 = await fileToBase64(f);
+          setStagedEnrollment(b64, "upload", f.name);
+          setMsg("enroll-msg", "Photo selected. Click Submit & Add Authorized User to save.", "");
+        } catch (err) {
+          setMsg("enroll-msg", err.message || "Failed to read selected photo.", "err");
+        }
+      }
+    }
+
+    function onVerifyFileSelected() {
+      updateDropzoneText(
+        "verify-file",
+        "verify-file-title",
+        "verify-file-sub",
+        "Drop test face photo here",
+        "Support for JPG, PNG, WebP portraits to run live test check",
+        "Verify Photo"
+      );
+    }
+
+    function handleDropzoneDrag(ev, active) {
+      ev.preventDefault();
+      ev.currentTarget.classList.toggle("dragover", active);
+    }
+
+    function handleDropForInput(ev, inputId, callback) {
+      ev.preventDefault();
+      ev.currentTarget.classList.remove("dragover");
+      const dt = ev.dataTransfer;
+      if (dt && dt.files && dt.files.length) {
+        const input = document.getElementById(inputId);
+        input.files = dt.files;
+        callback();
+      }
+    }
+
+    renderAdminState();
+  </script>
+  <script src="/assets/stipple-gradient.js"></script>
+  <script>
+    if (window.initStippleGradient) {
+      window.stippleGradientController = window.initStippleGradient({
+        canvasId: "stipple-gradient-bg",
+        colors: ["#69ff52", "#e1ff00"],
+        backgroundColor: "#0a0a0a",
+        drift: 32,
+        speed: 1.0,
+        warp: 0.75,
+        scale: 1.0,
+        layers: 10,
+        spread: 1.5,
+        angle: 0,
+        levels: 4,
+        pixelSize: 1.0,
+        seed: 0,
+        interactive: true,
+        stir: 1.0,
+        tide: 1.0,
+        intro: true,
+        paused: false,
+        quality: 1.0
+      });
+    }
+  </script>
+  <script src="/assets/beui-pills.js"></script>
+</body>
+</html>
