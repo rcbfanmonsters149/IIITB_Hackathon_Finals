@@ -199,6 +199,8 @@ class GateCryptoAndProtocolTest {
 
     @Test
     fun sourceLabelsMatchPythonBackendValues() {
+        assertEquals("Face + Phone BLE", TimeUtils.formatSourceLabel("face+ble"))
+        assertEquals("Phone Tap + BLE", TimeUtils.formatSourceLabel("phone_tap+ble"))
         assertEquals("UNO Q Camera", TimeUtils.formatSourceLabel("usb_camera"))
         assertEquals("Web Camera", TimeUtils.formatSourceLabel("web_camera"))
         assertEquals("Web Camera", TimeUtils.formatSourceLabel("web_verify"))

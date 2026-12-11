@@ -20,6 +20,8 @@ object TimeUtils {
     }
 
     fun formatSourceLabel(source: String): String = when (source.lowercase()) {
+        "face+ble" -> "Face + Phone BLE"
+        "phone_tap+ble" -> "Phone Tap + BLE"
         "usb_camera" -> "UNO Q Camera"
         "web_camera", "web_verify" -> "Web Camera"
         "admin_override" -> "Admin Override"

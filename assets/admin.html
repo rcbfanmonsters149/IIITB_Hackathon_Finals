@@ -719,28 +719,38 @@
       try {
         const res = await apiFetch(`/api/door/${action}`, { method: "POST", body: "{}" });
         setMsg("door-msg", `Command sent (${action}) — Gate state: ${res.gate_status}`, "ok");
+        await loadHealth();
       } catch (err) {
         setMsg("door-msg", err.message, "err");
       }
     }
 
     async function saveSettings() {
+      const readFinite = (id, label) => {
+        const raw = document.getElementById(id).value.trim();
+        const num = Number(raw);
+        if (!raw || !Number.isFinite(num)) {
+          throw new Error(`${label} must be a valid number.`);
+        }
+        return num;
+      };
       try {
+        const payload = {
+          similarity_threshold: readFinite("cfg-threshold", "Similarity Threshold"),
+          unlock_duration_ms: readFinite("cfg-duration", "Door Open Countdown (ms)"),
+          proximity_window_sec: readFinite("cfg-prox-window", "Proximity Timer Window (sec)"),
+          ble_required: document.getElementById("cfg-ble-required").checked,
+          ble_strict_dynamic: document.getElementById("cfg-ble-strict-dynamic").checked,
+          max_proximity_m: readFinite("cfg-max-prox", "Max Phone Distance (m)"),
+          proximity_ttl_sec: readFinite("cfg-prox-ttl", "BLE Signal Timeout (sec)"),
+          path_loss_n: readFinite("cfg-path-loss", "Path-Loss Exponent (n)"),
+          face_distance_required: document.getElementById("cfg-face-dist-required").checked,
+          max_face_distance_m: readFinite("cfg-max-face-dist", "Max Camera Face Distance (m)"),
+          camera_focal_px: readFinite("cfg-focal-px", "Camera Focal px"),
+        };
         const res = await apiFetch("/api/settings", {
           method: "POST",
-          body: JSON.stringify({
-            similarity_threshold: Number(document.getElementById("cfg-threshold").value),
-            unlock_duration_ms: Number(document.getElementById("cfg-duration").value),
-            proximity_window_sec: Number(document.getElementById("cfg-prox-window").value),
-            ble_required: document.getElementById("cfg-ble-required").checked,
-            ble_strict_dynamic: document.getElementById("cfg-ble-strict-dynamic").checked,
-            max_proximity_m: Number(document.getElementById("cfg-max-prox").value),
-            proximity_ttl_sec: Number(document.getElementById("cfg-prox-ttl").value),
-            path_loss_n: Number(document.getElementById("cfg-path-loss").value),
-            face_distance_required: document.getElementById("cfg-face-dist-required").checked,
-            max_face_distance_m: Number(document.getElementById("cfg-max-face-dist").value),
-            camera_focal_px: Number(document.getElementById("cfg-focal-px").value),
-          }),
+          body: JSON.stringify(payload),
         });
         const s = res.settings;
         setMsg(

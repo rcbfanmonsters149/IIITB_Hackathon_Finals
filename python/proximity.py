@@ -154,6 +154,7 @@ class ProximityManager:
         self._calibrations: dict[int, _CalibrationSession] = {}
         self._scanner_last_heartbeat: float = 0.0
         self._scanner_adapter: str = "hci0"
+        self._host_lan_ip: str | None = None
         self._rejected_count: int = 0
 
         if credentials is not None:
@@ -161,6 +162,7 @@ class ProximityManager:
 
     def refresh_credentials(self, credentials: list[BleCredential]) -> None:
         with self._lock:
+            old_creds = self._creds_by_id
             self._creds_by_id = {c.user_id: c for c in credentials}
             self._creds_by_mac = {
                 c.ble_mac.upper(): c for c in credentials if c.ble_mac
@@ -168,16 +170,34 @@ class ProximityManager:
             self._creds_by_token = {
                 c.ble_token.upper(): c for c in credentials if c.ble_token
             }
-            # Drop any cached sightings for users who were disabled or deleted
+            # Drop cached sightings/calibrations/challenges for disabled or deleted users
+            # and clear stale distances if calibrated 1m TxPower changed.
             active_ids = set(self._creds_by_id.keys())
             for uid in list(self._tracked.keys()):
                 if uid not in active_ids:
                     del self._tracked[uid]
+                else:
+                    old_cred = old_creds.get(uid)
+                    if old_cred is not None and old_cred.tx_power_1m != self._creds_by_id[uid].tx_power_1m:
+                        del self._tracked[uid]
+            for uid in list(self._calibrations.keys()):
+                if uid not in active_ids:
+                    del self._calibrations[uid]
+            for nonce_key in [k for k, v in self._challenges.items() if v.user_id not in active_ids]:
+                del self._challenges[nonce_key]
 
-    def record_scanner_heartbeat(self, adapter: str = "hci0") -> None:
+    def record_scanner_heartbeat(self, adapter: str = "hci0", host_lan_ip: str | None = None) -> None:
         with self._lock:
             self._scanner_last_heartbeat = time.monotonic()
             self._scanner_adapter = adapter or "hci0"
+            if host_lan_ip:
+                cleaned = str(host_lan_ip).strip()
+                if cleaned and not cleaned.startswith("127."):
+                    self._host_lan_ip = cleaned
+
+    def get_host_lan_ip(self) -> str | None:
+        with self._lock:
+            return self._host_lan_ip
 
     def issue_challenge(self, user_id: int, ttl_sec: float = 25.0) -> dict:
         """Issue a short-lived one-time BLE challenge nonce for an active authorized phone."""
@@ -257,6 +277,7 @@ class ProximityManager:
                 "tx_power_1m": current_tx,
             }
         median_rssi = round(float(statistics.median(session.samples)), 1)
+        self._tracked.pop(user_id, None)
         if self._on_calibrated is not None:
             self._on_calibrated(user_id, median_rssi)
         return {

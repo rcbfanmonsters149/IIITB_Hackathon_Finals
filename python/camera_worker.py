@@ -367,6 +367,31 @@ class CameraWorker:
         """Reset face-match streak and wait timers after unlock/deny/lock transitions."""
         self._reset_streak_and_wait()
 
+    def record_detection(
+        self,
+        *,
+        name: str,
+        confidence: float,
+        decision: str,
+        reason: str = "",
+        detail: str = "",
+        face_distance_m: float | None = None,
+        ble_distance_m: float | None = None,
+    ) -> None:
+        """Sync last_detection snapshot after external BLE/tap or timeout state transitions."""
+        with self._state_cond:
+            self._last_detection = {
+                "name": name,
+                "confidence": round(float(confidence), 3),
+                "granted": decision == "GRANTED",
+                "decision": decision,
+                "reason": reason,
+                "detail": detail,
+                "face_distance_m": face_distance_m,
+                "ble_distance_m": ble_distance_m,
+                "timestamp": time.time(),
+            }
+
     def _reset_streak_and_wait(self) -> None:
         self._streak_user_id = None
         self._streak_count = 0

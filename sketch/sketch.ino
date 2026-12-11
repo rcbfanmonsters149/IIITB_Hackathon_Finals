@@ -39,7 +39,7 @@ static GateVisualState current_state = STATE_LOCKED;
 static GateVisualState last_hw_state = (GateVisualState)-1;
 static bool last_standby_blue_on = true;
 static unsigned long state_started_ms = 0;
-static unsigned long wait_until_ms = 0;
+static unsigned long wait_total_ms = 32000UL;
 static unsigned long capture_until_ms = 0;
 static bool capture_active = false;
 static unsigned long last_render_ms = 0;
@@ -604,20 +604,32 @@ String deny_access() {
   return "DENIED";
 }
 
-String proximity_wait() {
+static String enter_proximity_wait(unsigned long duration_ms) {
   k_mutex_lock(&state_mtx, K_FOREVER);
   if (current_state != STATE_UNLOCKED && current_state != STATE_DENIED) {
     unsigned long now = millis();
+    unsigned long clamped = duration_ms;
+    if (clamped < 5000UL) clamped = 5000UL;
+    if (clamped > 125000UL) clamped = 125000UL;
     if (current_state != STATE_PROXIMITY_WAIT) {
       current_state = STATE_PROXIMITY_WAIT;
       last_hw_state = (GateVisualState)-1;
-      state_started_ms = now;
       last_render_ms = 0;
     }
-    wait_until_ms = now + 32000UL;
+    state_started_ms = now;
+    wait_total_ms = clamped;
   }
   k_mutex_unlock(&state_mtx);
   return "WAIT_PROXIMITY";
+}
+
+String proximity_wait() {
+  return enter_proximity_wait(32000UL);
+}
+
+String proximity_wait_ms(int duration_ms) {
+  unsigned long req = (duration_ms > 0) ? (unsigned long)duration_ms : 32000UL;
+  return enter_proximity_wait(req);
 }
 
 String lock_now() {
@@ -703,6 +715,7 @@ void setup() {
   Bridge.provide("unlock_door", unlock_door);
   Bridge.provide("deny_access", deny_access);
   Bridge.provide("proximity_wait", proximity_wait);
+  Bridge.provide("proximity_wait_ms", proximity_wait_ms);
   Bridge.provide("lock_now", lock_now);
   Bridge.provide("get_lock_status", get_lock_status);
   Bridge.provide("get_gate_phase", get_gate_phase);
@@ -729,7 +742,7 @@ void loop() {
   } else if (current_state == STATE_DENIED && (unsigned long)(now - state_started_ms) >= deny_total_ms) {
     current_state = STATE_LOCKED;
     last_hw_state = (GateVisualState)-1;
-  } else if (current_state == STATE_PROXIMITY_WAIT && (long)(now - wait_until_ms) >= 0) {
+  } else if (current_state == STATE_PROXIMITY_WAIT && (unsigned long)(now - state_started_ms) >= wait_total_ms) {
     current_state = STATE_LOCKED;
     last_hw_state = (GateVisualState)-1;
   }

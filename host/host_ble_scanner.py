@@ -116,11 +116,14 @@ async def run_scanner(
             str(k): bytes(v).hex()
             for k, v in (getattr(adv_data, "manufacturer_data", None) or {}).items()
         }
+        local_name = getattr(adv_data, "local_name", None) or getattr(device, "name", None)
         if not scan_all:
+            has_ag_name = str(local_name or "").strip().upper().startswith("AG:")
             has_target_uuid = (
                 service_uuid in uuids
                 or service_uuid in svc_data
                 or bool(mfg_data)
+                or has_ag_name
             )
             if not has_target_uuid:
                 return
@@ -144,7 +147,7 @@ async def run_scanner(
 
         payload = {
             "address": addr,
-            "local_name": getattr(adv_data, "local_name", None) or getattr(device, "name", None),
+            "local_name": local_name,
             "rssi": int(rssi),
             "service_uuids": uuids,
             "service_data_hex": svc_data,
@@ -182,7 +185,7 @@ async def run_scanner(
                 _res, status_code = await asyncio.to_thread(
                     post_json,
                     heartbeat_url,
-                    {"adapter": adapter},
+                    {"adapter": adapter, "host_lan_ip": _detect_host_lan_ipv4()},
                     active_secret["val"],
                 )
                 maybe_reload_secret(status_code)
@@ -223,8 +226,22 @@ async def run_scanner(
     poster_task = asyncio.create_task(poster_loop())
     hb_task = asyncio.create_task(heartbeat_loop())
     try:
-        async with BleakScanner(**scanner_kwargs):
-            await stop_event.wait()
+        while not stop_event.is_set():
+            try:
+                async with BleakScanner(**scanner_kwargs):
+                    await stop_event.wait()
+            except Exception as exc:
+                if stop_event.is_set():
+                    break
+                print(
+                    f"[host_ble_scanner] BleakScanner ({adapter}) error: {exc}; retrying in 3s...",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                try:
+                    await asyncio.wait_for(stop_event.wait(), timeout=3.0)
+                except asyncio.TimeoutError:
+                    pass
     finally:
         stop_event.set()
         await asyncio.gather(poster_task, hb_task, return_exceptions=True)
@@ -250,6 +267,23 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--min-interval", type=float, default=0.25, help="Min seconds between posts per MAC")
     parser.add_argument("--heartbeat-sec", type=float, default=5.0, help="Scanner heartbeat interval")
     return parser.parse_args()
+
+
+def _detect_host_lan_ipv4() -> str | None:
+    """Return Debian host's primary non-loopback LAN IPv4 (for Docker bridge QR URL resolution)."""
+    import socket
+
+    for probe_ip in ("8.8.8.8", "192.168.137.1", "10.0.0.1", "192.168.1.1"):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                sock.settimeout(0.2)
+                sock.connect((probe_ip, 80))
+                ip = sock.getsockname()[0]
+                if ip and not ip.startswith("127."):
+                    return ip
+        except OSError:
+            continue
+    return None
 
 
 def main() -> None:

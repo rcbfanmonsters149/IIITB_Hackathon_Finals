@@ -28,7 +28,8 @@ else
   fi
   if [ -z "$PYTHON_BIN" ]; then
     mkdir -p "$SCRIPT_DIR/.site"
-    python3 -m pip install --quiet --target "$SCRIPT_DIR/.site" bleak
+    python3 -m pip install --quiet --target "$SCRIPT_DIR/.site" bleak \
+      || python3 -m pip install --break-system-packages --quiet --target "$SCRIPT_DIR/.site" bleak
     PYTHON_BIN="$(command -v python3)"
   fi
 fi

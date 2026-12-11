@@ -1231,3 +1231,90 @@ def test_host_ble_scanner_reloads_secret_and_posts(tmp_path: Path):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_proximity_layer_race_settings_reset_and_calibration_cleanup(tmp_path: Path, monkeypatch):
+    main_mod = _setup_mocked_main(tmp_path, monkeypatch)
+    try:
+        bridge_calls: list[tuple[str, tuple]] = []
+        monkeypatch.setattr(main_mod.Bridge, "call", lambda m, *a: bridge_calls.append((m, a)) or "OK")
+
+        client = TestClient(main_mod.ui.app, raise_server_exceptions=False)
+        admin_hdrs = {"X-Admin-Token": client.post("/api/auth/login", json={"pin": "4321"}).json()["token"]}
+        bridge_hdrs = {"X-BLE-Bridge-Secret": "test-bridge-secret-123456"}
+
+        alice = main_mod.db.enroll_user_sample("Alice", _dummy_embedding(0.25), ble_mac="AA:11:22:33:44:55")
+        main_mod.refresh_gallery()
+
+        # 1) Updating calibrated tx_power_1m invalidates stale _tracked distance and disabled user clears calibration/challenge
+        main_mod.proximity.process_sighting(rssi=-59, address="AA:11:22:33:44:55", path_loss_n=2.5)
+        main_mod.proximity.start_calibration(alice["id"], duration_sec=6.0)
+        main_mod.proximity.issue_challenge(alice["id"])
+        assert alice["id"] in main_mod.proximity._tracked
+        upd = client.post(
+            f"/api/users/{alice['id']}/ble",
+            headers=admin_hdrs,
+            json={"tx_power_1m": -75.0},
+        )
+        assert upd.status_code == 200
+        assert alice["id"] not in main_mod.proximity._tracked
+
+        assert client.post(f"/api/users/{alice['id']}/toggle", headers=admin_hdrs, json={"is_active": False}).status_code == 200
+        assert alice["id"] not in main_mod.proximity._calibrations
+        assert not any(ch.user_id == alice["id"] for ch in main_mod.proximity._challenges.values())
+        assert client.post(f"/api/users/{alice['id']}/toggle", headers=admin_hdrs, json={"is_active": True}).status_code == 200
+
+        # 2) Configurable proximity_window_sec=60 forwards ~62000ms to MCU proximity_wait_ms
+        assert (
+            client.post(
+                "/api/settings",
+                headers=admin_hdrs,
+                json={"ble_required": True, "ble_strict_dynamic": False, "proximity_window_sec": 60},
+            ).status_code
+            == 200
+        )
+        alice_match = DetectionMatch("Alice", alice["id"], "Resident", None, 0.78, 0.95, (10, 10, 80, 80), granted=True)
+        eval1 = main_mod.evaluate_gate_access(alice_match, main_mod.db.get_settings())
+        assert eval1["decision"] == "WAIT_PROXIMITY"
+        bridge_calls.clear()
+        snap = main_mod.handle_access_wait(alice_match, eval1, source="usb_camera")
+        assert snap is not None and snap["active"] is True
+        wait_ms_calls = [a[0] for m, a in bridge_calls if m == "proximity_wait_ms"]
+        assert len(wait_ms_calls) == 1 and wait_ms_calls[0] >= 60000
+
+        # 3) Concurrent BLE completion + stale usb_camera evaluation must NOT double-unlock or log duplicate GRANTED
+        client.post("/api/ble/sighting", headers=bridge_hdrs, json={"rssi": -50, "address": "AA:11:22:33:44:55"})
+        stale_eval = main_mod.evaluate_gate_access(alice_match, main_mod.db.get_settings())
+        # Inject stale session id as if CameraWorker evaluated right before BLE consumed session
+        stale_eval = dict(stale_eval, decision="GRANTED", pending_session_id=snap["session_id"])
+        logs_before = len(main_mod.db.list_logs(limit=50))
+        bridge_calls.clear()
+        main_mod.handle_access_decision(alice_match, source="usb_camera", evaluation=stale_eval)
+        assert not [m for m, _a in bridge_calls if m == "unlock_door"]
+        assert len(main_mod.db.list_logs(limit=50)) == logs_before
+        assert main_mod.camera_worker.get_status()["last_detection"]["decision"] == "GRANTED"
+
+        # Disabling ble_required clears active WAIT_PROXIMITY session and reverts LED state cleanly
+        client.post("/api/door/lock", headers=admin_hdrs)
+        eval2 = main_mod.evaluate_gate_access(alice_match, main_mod.db.get_settings())
+        main_mod.handle_access_wait(alice_match, eval2, source="usb_camera")
+        assert main_mod.pending_mgr.get_snapshot()["active"] is True
+        assert main_mod.mpu_leds.get_state() == "WAIT_PROXIMITY"
+        client.post("/api/settings", headers=admin_hdrs, json={"ble_required": False})
+        assert main_mod.pending_mgr.get_snapshot()["active"] is False
+        assert main_mod.mpu_leds.get_state() == "LOCKED"
+
+        # Host scanner heartbeat host_lan_ip is used for Pairing QR even behind Docker bridge
+        assert (
+            client.post(
+                "/api/ble/heartbeat",
+                headers=bridge_hdrs,
+                json={"adapter": "hci0", "host_lan_ip": "192.168.137.81"},
+            ).status_code
+            == 200
+        )
+        assert main_mod._detect_lan_ipv4() == "192.168.137.81"
+    finally:
+        main_mod.pending_mgr.stop()
+        main_mod.mpu_leds.stop()
+        main_mod.db.close()

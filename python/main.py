@@ -565,7 +565,7 @@ class PendingVerificationManager:
             now = time.monotonic()
             return self._snapshot_locked(now)
 
-    def get_min_seen_mono(self, user_id: int | None) -> float | None:
+    def get_active_for_user(self, user_id: int | None) -> tuple[float, int] | None:
         if user_id is None:
             return None
         uid = int(user_id)
@@ -576,8 +576,12 @@ class PendingVerificationManager:
                 and self._session["user_id"] == uid
                 and now < self._session["expires_mono"]
             ):
-                return float(self._session["started_mono"])
+                return float(self._session["started_mono"]), int(self._session["session_id"])
             return None
+
+    def get_min_seen_mono(self, user_id: int | None) -> float | None:
+        active = self.get_active_for_user(user_id)
+        return active[0] if active is not None else None
 
     def update_ble_feedback(
         self,
@@ -695,12 +699,13 @@ def evaluate_gate_access(match: DetectionMatch, settings: dict) -> dict:
     ble_dist = None
     ble_rssi = None
     ble_method = None
+    pending_session_id = None
     if settings.get("ble_required"):
         max_prox_m = float(settings.get("max_proximity_m", 1.5))
         ttl_sec = float(settings.get("proximity_ttl_sec", 6.0))
         window_sec = int(round(float(settings.get("proximity_window_sec", DEFAULT_PROXIMITY_WINDOW_SEC))))
-        min_seen = pending_mgr.get_min_seen_mono(match.user_id)
-        if min_seen is None:
+        active_pending = pending_mgr.get_active_for_user(match.user_id)
+        if active_pending is None:
             # Step 1 verified face -> start the 30s phone + BLE RSSI proximity timer; never accept pre-timer BLE cache
             return {
                 "decision": "WAIT_PROXIMITY",
@@ -715,6 +720,7 @@ def evaluate_gate_access(match: DetectionMatch, settings: dict) -> dict:
                 "face_distance_m": face_dist,
             }
 
+        min_seen, pending_session_id = active_pending
         verdict = proximity.check_user(
             match.user_id,
             max_distance_m=max_prox_m,
@@ -758,11 +764,14 @@ def evaluate_gate_access(match: DetectionMatch, settings: dict) -> dict:
         "ble_rssi": ble_rssi,
         "ble_auth_method": ble_method,
         "face_distance_m": face_dist,
+        "pending_session_id": pending_session_id,
     }
 
 
 def _on_pending_proximity_timeout(expired_session: dict) -> None:
     """Deny access cleanly when the 30s mobile proximity window expires without valid BLE RSSI verification."""
+    if not db.get_settings().get("ble_required"):
+        return
     if mpu_leds.get_state() in ("UNLOCKED", "DENIED"):
         return
     win = int(round(float(expired_session.get("window_sec", DEFAULT_PROXIMITY_WINDOW_SEC))))
@@ -832,6 +841,7 @@ def _complete_verified_access(session: dict, verdict, source: str) -> tuple[dict
         "ble_rssi": verdict.smooth_rssi,
         "ble_auth_method": verdict.auth_method,
         "face_distance_m": face_dist,
+        "_session_consumed": True,
     }
     synth_match = _session_to_detection_match(session, granted=True)
     log_entry = handle_access_decision(synth_match, source=source, evaluation=eval_payload)
@@ -918,7 +928,9 @@ def handle_access_wait(
         if is_new or mpu_leds.get_state() != "WAIT_PROXIMITY":
             rem_sec = float(pending_snap.get("remaining_sec") or window_sec)
             mpu_leds.trigger_wait(duration_sec=rem_sec)
-            _safe_bridge_call("proximity_wait")
+            wait_ms = int(round((rem_sec + 2.0) * 1000))
+            if _safe_bridge_call("proximity_wait_ms", wait_ms) is None:
+                _safe_bridge_call("proximity_wait")
     else:
         mpu_leds.trigger_wait(duration_sec=3.0)
         _safe_bridge_call("proximity_wait")
@@ -977,14 +989,23 @@ def handle_access_decision(
     source: str,
     evaluation: dict | None = None,
 ) -> dict:
-    pending_mgr.clear()
-    camera_worker.reset_cycle()
     settings = db.get_settings()
     granted = (
         evaluation["decision"] == "GRANTED"
         if evaluation is not None
         else match.granted
     )
+    if granted and evaluation is not None and not evaluation.get("_session_consumed"):
+        sid = evaluation.get("pending_session_id")
+        if sid is not None:
+            consumed = pending_mgr.consume(session_id=int(sid))
+            if consumed is None and mpu_leds.get_state() == "UNLOCKED":
+                latest_logs = db.list_logs(limit=1)
+                if latest_logs:
+                    return latest_logs[0]
+
+    pending_mgr.clear()
+    camera_worker.reset_cycle()
     detail = evaluation.get("detail", "") if evaluation is not None else ""
     reason = evaluation.get("reason", "") if evaluation is not None else ""
 
@@ -998,6 +1019,16 @@ def handle_access_decision(
     else:
         _, cd_info = _trigger_mcu_deny(match.name)
         decision = "DENIED"
+
+    camera_worker.record_detection(
+        name=match.name,
+        confidence=match.confidence,
+        decision=decision,
+        reason=reason,
+        detail=detail,
+        face_distance_m=evaluation.get("face_distance_m") if evaluation else match.estimated_distance_m,
+        ble_distance_m=evaluation.get("ble_distance_m") if evaluation else None,
+    )
 
     log_entry = db.log_access(
         user_id=match.user_id,
@@ -1409,6 +1440,11 @@ async def api_update_settings(request: Request):
         )
     except (TypeError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if body.get("ble_required") is False and not updated.get("ble_required"):
+        pending_mgr.clear()
+        if mpu_leds.get_state() == "WAIT_PROXIMITY":
+            mpu_leds.set_standby()
+            _safe_bridge_call("lock_now")
     return {"settings": updated}
 
 
@@ -1445,7 +1481,8 @@ async def api_ble_heartbeat(request: Request):
     _require_ble_bridge(request)
     body = await _read_json_dict(request, allow_empty=True)
     adapter = str(body.get("adapter") or "hci0")
-    proximity.record_scanner_heartbeat(adapter=adapter)
+    host_lan_ip = body.get("host_lan_ip")
+    proximity.record_scanner_heartbeat(adapter=adapter, host_lan_ip=host_lan_ip)
     return {"ok": True, "adapter": adapter}
 
 
@@ -1774,16 +1811,20 @@ async def api_phone_proximity_tap(request: Request):
 
 
 def _detect_lan_ipv4() -> str | None:
-    """Return the host's primary non-loopback LAN IPv4 address if available."""
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-            sock.settimeout(0.3)
-            sock.connect(("8.8.8.8", 80))
-            ip = sock.getsockname()[0]
-            if ip and not ip.startswith("127."):
-                return ip
-    except OSError:
-        pass
+    """Return the host's primary non-loopback LAN IPv4 address (including offline hotspots)."""
+    reported = proximity.get_host_lan_ip()
+    if reported:
+        return reported
+    for probe_ip in ("8.8.8.8", "192.168.137.1", "10.0.0.1", "192.168.1.1"):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                sock.settimeout(0.3)
+                sock.connect((probe_ip, 80))
+                ip = sock.getsockname()[0]
+                if ip and not ip.startswith("127."):
+                    return ip
+        except OSError:
+            continue
     return None
 
 

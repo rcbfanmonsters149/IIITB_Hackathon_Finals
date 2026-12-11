@@ -762,7 +762,9 @@
 
         timerPanel.className = "timer-box denied";
         timerHead.textContent = `ACCESS DENIED (${who})`;
-        timerSub.textContent = `Red alert active — ready for next scan in ${cdRem}s.`;
+        timerSub.textContent = denyCd.phase === "ANIMATING"
+          ? "Red alert holding momentarily before 10s lockout countdown..."
+          : `Red alert active — ready for next scan in ${cdRem}s.`;
         timerDigits.textContent = `${cdRem}s`;
         const totalMs = Math.max(1, Number(denyCd.total_ms || 10000));
         timerFill.style.width = `${Math.max(0, Math.min(100, (Number(denyCd.remaining_ms || 0) / totalMs) * 100))}%`;
@@ -887,27 +889,37 @@
       }
     }
 
-    // Smooth sub-second client tick for 30s proximity timer & 5s door countdown between polls
+    function tickTimedCountdown(cd, elapsedMs) {
+      if (!cd || !cd.active) return;
+      const remMs = Math.max(0, Number(cd.remaining_ms || 0) - elapsedMs);
+      cd.remaining_ms = remMs;
+      const introRem = Math.max(0, Number(cd.intro_remaining_ms || 0) - elapsedMs);
+      cd.intro_remaining_ms = introRem;
+      if (introRem <= 0) {
+        if (remMs > 400) {
+          cd.phase = "COUNTDOWN";
+          cd.countdown_remaining_sec = Math.max(1, Math.ceil((remMs - 400) / 1000));
+        } else {
+          cd.phase = "CLOSING";
+          cd.countdown_remaining_sec = 0;
+        }
+      }
+      if (remMs <= 0) cd.active = false;
+    }
+
+    // Smooth sub-second client tick for 30s proximity timer & granted/denied countdowns between polls
     setInterval(() => {
       if (!lastHealthSnapshot) return;
       const elapsedSec = (Date.now() - lastHealthSnapshot._fetched_at_ms) / 1000;
+      const elapsedMs = elapsedSec * 1000;
       const cloned = JSON.parse(JSON.stringify(lastHealthSnapshot));
       if (cloned.pending_verification && cloned.pending_verification.active) {
         const rem = Math.max(0, Number(cloned.pending_verification.remaining_sec || 0) - elapsedSec);
         cloned.pending_verification.remaining_sec = rem;
         if (rem <= 0) cloned.pending_verification.active = false;
       }
-      if (cloned.door_countdown && cloned.door_countdown.active) {
-        const remMs = Math.max(0, Number(cloned.door_countdown.remaining_ms || 0) - elapsedSec * 1000);
-        cloned.door_countdown.remaining_ms = remMs;
-        const introRem = Math.max(0, Number(cloned.door_countdown.intro_remaining_ms || 0) - elapsedSec * 1000);
-        cloned.door_countdown.intro_remaining_ms = introRem;
-        if (introRem <= 0) {
-          cloned.door_countdown.phase = remMs > 400 ? "COUNTDOWN" : "CLOSING";
-          cloned.door_countdown.countdown_remaining_sec = Math.max(1, Math.ceil((remMs - 400) / 1000));
-        }
-        if (remMs <= 0) cloned.door_countdown.active = false;
-      }
+      tickTimedCountdown(cloned.door_countdown, elapsedMs);
+      tickTimedCountdown(cloned.deny_countdown, elapsedMs);
       renderVerificationState(cloned);
     }, 200);
 
@@ -951,52 +963,56 @@
         return setThrMsg("Proximity distance must be between 0.3m and 15.0m.", "err");
       }
 
-      let token = sessionStorage.getItem("gate_admin_token") || "";
-      if (!token) {
-        const pin = document.getElementById("thr-pin").value.trim();
-        if (!pin) return setThrMsg("Enter Admin PIN to save thresholds.", "err");
-        setThrMsg("Verifying Admin PIN...");
-        const loginRes = await fetch("/api/auth/login", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ pin }),
-        });
-        const loginData = await loginRes.json().catch(() => ({}));
-        if (!loginRes.ok || !loginData.token) {
-          return setThrMsg(loginData.detail || "Invalid Admin PIN.", "err");
+      try {
+        let token = sessionStorage.getItem("gate_admin_token") || "";
+        if (!token) {
+          const pin = document.getElementById("thr-pin").value.trim();
+          if (!pin) return setThrMsg("Enter Admin PIN to save thresholds.", "err");
+          setThrMsg("Verifying Admin PIN...");
+          const loginRes = await fetch("/api/auth/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ pin }),
+          });
+          const loginData = await loginRes.json().catch(() => ({}));
+          if (!loginRes.ok || !loginData.token) {
+            return setThrMsg(loginData.detail || "Invalid Admin PIN.", "err");
+          }
+          token = loginData.token;
+          sessionStorage.setItem("gate_admin_token", token);
         }
-        token = loginData.token;
-        sessionStorage.setItem("gate_admin_token", token);
-      }
 
-      setThrMsg("Saving thresholds...");
-      const res = await fetch("/api/settings", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Admin-Token": token,
-        },
-        body: JSON.stringify({
-          similarity_threshold: Number((pct / 100).toFixed(3)),
-          max_proximity_m: Number(proxM.toFixed(2)),
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.status === 401) {
-        sessionStorage.removeItem("gate_admin_token");
-        document.getElementById("thr-pin-wrap").classList.remove("hidden");
-        return setThrMsg("Session expired. Enter Admin PIN and try again.", "err");
-      }
-      if (!res.ok) {
-        return setThrMsg(data.detail || "Failed to save thresholds.", "err");
-      }
+        setThrMsg("Saving thresholds...");
+        const res = await fetch("/api/settings", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Admin-Token": token,
+          },
+          body: JSON.stringify({
+            similarity_threshold: Number((pct / 100).toFixed(3)),
+            max_proximity_m: Number(proxM.toFixed(2)),
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) {
+          sessionStorage.removeItem("gate_admin_token");
+          document.getElementById("thr-pin-wrap").classList.remove("hidden");
+          return setThrMsg("Session expired. Enter Admin PIN and try again.", "err");
+        }
+        if (!res.ok) {
+          return setThrMsg(data.detail || "Failed to save thresholds.", "err");
+        }
 
-      setThrMsg(
-        `Saved: Face >= ${Math.round(data.settings.similarity_threshold * 100)}%, Max Distance <= ${Number(data.settings.max_proximity_m).toFixed(2)} m`,
-        "ok"
-      );
-      await loadHealth();
-      setTimeout(closeThresholdModal, 550);
+        setThrMsg(
+          `Saved: Face >= ${Math.round(data.settings.similarity_threshold * 100)}%, Max Distance <= ${Number(data.settings.max_proximity_m).toFixed(2)} m`,
+          "ok"
+        );
+        await loadHealth();
+        setTimeout(closeThresholdModal, 550);
+      } catch (err) {
+        setThrMsg(err.message || "Network error saving thresholds.", "err");
+      }
     }
 
     applyStreamMode();
